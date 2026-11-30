@@ -2,61 +2,61 @@
   "format_version": 1,
   "product": "codex-chronicle",
   "channel": "preview",
-  "generated_at": "2026-11-28T08:01:26.850259Z",
+  "generated_at": "2026-11-30T06:14:26.749999Z",
   "releases": [
     {
-      "version": "0.1.0-preview.22",
+      "version": "0.1.0-preview.25",
       "os": "darwin",
       "arch": "amd64",
-      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.22/Codex-Chronicle-0.1.0-preview.22-darwin-amd64.zip",
-      "sha256": "0bc99491fb49a91b35dbc17c547a891beb916f812875f8177e91970dd8be2877",
-      "size_bytes": 16937746,
-      "build_id": "626dd152435e4ee60550ace83d9518284394dbf0"
+      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.25/Codex-Chronicle-0.1.0-preview.25-darwin-amd64.zip",
+      "sha256": "2dbb5be2547ac0613b228067d820b1f56f1ab064218f961e6288ca6898ca7842",
+      "size_bytes": 17074111,
+      "build_id": "86c36034c896c7d0d0a7ba8c46ef25725134f58a"
     },
     {
-      "version": "0.1.0-preview.22",
+      "version": "0.1.0-preview.25",
       "os": "darwin",
       "arch": "arm64",
-      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.22/Codex-Chronicle-0.1.0-preview.22-darwin-arm64.zip",
-      "sha256": "c5aeb049f349b0820b0a473d653afe2b7bfee5bb3c6e0068ea25b7bd6acf93f4",
-      "size_bytes": 15814731,
-      "build_id": "626dd152435e4ee60550ace83d9518284394dbf0"
+      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.25/Codex-Chronicle-0.1.0-preview.25-darwin-arm64.zip",
+      "sha256": "18b491919f491e7149c3c519f76bad006d5d10d59c55e8d960795e1f1dc5bb6f",
+      "size_bytes": 15935526,
+      "build_id": "86c36034c896c7d0d0a7ba8c46ef25725134f58a"
     },
     {
-      "version": "0.1.0-preview.22",
+      "version": "0.1.0-preview.25",
       "os": "windows",
       "arch": "amd64",
-      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.22/Codex-Chronicle-0.1.0-preview.22-windows-amd64.zip",
-      "sha256": "7e68c8f820b42ea4017cd149f66e314af2bb87d618b015bf8406309fa97f2ea5",
-      "size_bytes": 16913359,
-      "build_id": "626dd152435e4ee60550ace83d9518284394dbf0"
+      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.25/Codex-Chronicle-0.1.0-preview.25-windows-amd64.zip",
+      "sha256": "55b247941fa0dd7a559ed7f884209dde1a8688c0c97aa49131fcfd18e64d86c7",
+      "size_bytes": 17046024,
+      "build_id": "86c36034c896c7d0d0a7ba8c46ef25725134f58a"
     },
     {
-      "version": "0.1.0-preview.22",
+      "version": "0.1.0-preview.25",
       "os": "windows",
       "arch": "arm64",
-      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.22/Codex-Chronicle-0.1.0-preview.22-windows-arm64.zip",
-      "sha256": "1c63838d889f2f464dd617edf5ad89a34ee5637e7d728d1f0eb77a7369e9e2e0",
-      "size_bytes": 15729118,
-      "build_id": "626dd152435e4ee60550ace83d9518284394dbf0"
+      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.25/Codex-Chronicle-0.1.0-preview.25-windows-arm64.zip",
+      "sha256": "5d5a554883cd3828f2e2fd47719141456c29528b9f6490476f1e2184f6aabf00",
+      "size_bytes": 15849141,
+      "build_id": "86c36034c896c7d0d0a7ba8c46ef25725134f58a"
     },
     {
-      "version": "0.1.0-preview.22",
+      "version": "0.1.0-preview.25",
       "os": "linux",
       "arch": "amd64",
-      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.22/Codex-Chronicle-0.1.0-preview.22-linux-amd64.zip",
-      "sha256": "16a4529662824c2d4ae84f363c9ff2d180ab78def513db4e50e03b6763792ce5",
-      "size_bytes": 17611052,
-      "build_id": "626dd152435e4ee60550ace83d9518284394dbf0"
+      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.25/Codex-Chronicle-0.1.0-preview.25-linux-amd64.zip",
+      "sha256": "8f0d49f40c9a0b284f85318dfb6192571446951c25c112a886b534f42240b852",
+      "size_bytes": 17740543,
+      "build_id": "86c36034c896c7d0d0a7ba8c46ef25725134f58a"
     },
     {
-      "version": "0.1.0-preview.22",
+      "version": "0.1.0-preview.25",
       "os": "linux",
       "arch": "arm64",
-      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.22/Codex-Chronicle-0.1.0-preview.22-linux-arm64.zip",
-      "sha256": "807325bf0813b1e98f57d8201d9fd5ba12f2e177309314230c4ed8b0339650d9",
-      "size_bytes": 16541419,
-      "build_id": "626dd152435e4ee60550ace83d9518284394dbf0"
+      "url": "https://github.com/Red-noblue/Codex-Chronicle/releases/download/v0.1.0-preview.25/Codex-Chronicle-0.1.0-preview.25-linux-arm64.zip",
+      "sha256": "f9bc51cd40d13c685b268fd41c593e9433a3145b93797890038a9a7984f27c8f",
+      "size_bytes": 16666356,
+      "build_id": "86c36034c896c7d0d0a7ba8c46ef25725134f58a"
     }
   ],
   "withdrawn_versions": [
