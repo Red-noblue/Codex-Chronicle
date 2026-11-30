@@ -511,7 +511,9 @@ func (s *Server) launchCloudTask(state *cloudBackupState, task cloudTask, downlo
 	ctx, cancel := context.WithCancel(context.Background())
 	state.cancel = cancel
 	state.done = make(chan struct{})
+	workspaceRelease := s.retainWorkspace()
 	go func() {
+		defer workspaceRelease()
 		defer func() {
 			cancel()
 			state.mu.Lock()

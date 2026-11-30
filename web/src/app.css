@@ -317,29 +317,6 @@ h1 { margin: 1px 0 0; font-size: var(--font-title); font-weight: 650; }
 .copy-progress i { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--bg-selected); transition: width .2s ease; }
 .copy-task-error { border-color: var(--danger-border); background: var(--violet-bg); }
 .copy-error-text { color: var(--danger) !important; }
-.update-panel { display: grid; gap: 7px; margin-top: 12px; }
-.update-panel input:not([type="checkbox"]) { width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding: 6px 7px; outline: none; background: var(--bg-subtle); color: var(--text-primary); font-size: var(--font-caption); }
-.update-automatic-toggle { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
-.update-automatic-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
-.update-panel input:focus { border-color: var(--accent); }
-.update-panel progress { width: 100%; height: 6px; accent-color: var(--accent); }
-.update-status-line { display: flex; justify-content: space-between; gap: 7px; color: var(--text-secondary); font-size: var(--font-caption); }
-.update-status-line strong { color: var(--text-primary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-caption); }
-.update-plan { display: grid; gap: 4px; padding: 7px; border: 1px solid var(--success-border); border-radius: var(--radius-control); background: var(--success-bg); color: var(--success); font-size: var(--font-caption); line-height: 1.4; }
-.update-plan span, .update-plan small { color: var(--success); overflow-wrap: anywhere; }
-.update-rollback { border: 1px solid var(--warning-border); border-radius: var(--radius-control); padding: 6px 8px; background: var(--bg-subtle); color: var(--warning); cursor: pointer; font-size: var(--font-caption); }
-.update-rollback:disabled { cursor: wait; opacity: .6; }
-.update-warning { padding: 6px 7px; border: 1px solid var(--warning-border); border-radius: var(--radius-control); background: var(--warning-bg); color: var(--warning); font-size: var(--font-caption); line-height: 1.4; overflow-wrap: anywhere; }
-.update-message { padding: 6px 7px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--bg-hover); color: var(--text-secondary); font-size: var(--font-caption); line-height: 1.4; overflow-wrap: anywhere; }
-.update-online { display: grid; gap: 6px; padding: 7px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--bg-subtle); }
-.update-online-head { display: flex; justify-content: space-between; gap: 7px; color: var(--text-secondary); font-size: var(--font-caption); }
-.update-online-head small { min-width: 0; overflow: hidden; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-overflow: ellipsis; white-space: nowrap; }
-.update-proxy-field { display: grid; gap: 4px; color: var(--text-secondary); font-size: var(--font-caption); }
-.update-cleanup-field { display: grid; gap: 4px; color: var(--text-secondary); font-size: var(--font-caption); }
-.update-cleanup-field label { display: inline-flex; align-items: center; gap: 5px; }
-.update-cleanup-field select { width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding: 6px 7px; background: var(--bg-subtle); color: var(--text-primary); font-size: var(--font-caption); }
-.update-online-release { display: grid; grid-template-columns: auto 1fr auto; gap: 7px; align-items: center; color: var(--text-primary); font-size: var(--font-caption); }
-.update-online-release span { color: var(--text-secondary); }
 .recovery-panel { display: grid; gap: 7px; margin-top: 12px; }
 .recovery-heading { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .recovery-refresh { border: 0; padding: 2px 0; background: transparent; color: var(--accent); cursor: pointer; font-size: var(--font-caption); }
@@ -1162,7 +1139,7 @@ select { color-scheme: inherit; }
 .restricted-impact summary { cursor: pointer; }
 .restricted-impact pre { max-height: 340px; margin-bottom: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-caption); }
 
-/* 中文说明：更新方式与下载操作保持紧凑排列，窄屏允许换行。 */
-.update-mode-select { max-width: 100%; min-width: 0; }
-.update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.update-actions:empty { display: none; }
+
+
+/* 中文说明：多页面同步仅占用一行状态提示，不改变原有工作台布局。 */
+.workspace-sync-status { display: flex; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 13px; flex-wrap: wrap; }

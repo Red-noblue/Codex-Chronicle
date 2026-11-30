@@ -69,6 +69,9 @@ func (s *Server) operationRecoveryListHandler(writer http.ResponseWriter, reques
 	response.Available = true
 	includeTerminal := request.URL.Query().Get("include_terminal") == "true"
 	for _, candidate := range candidates {
+		if !samePath(candidate.Entry.Plan.Root, s.currentRoot()) {
+			continue
+		}
 		item := recoveryItem(candidate)
 		if lifecycle.NeedsRecovery(candidate.Entry) {
 			response.Items = append(response.Items, item)

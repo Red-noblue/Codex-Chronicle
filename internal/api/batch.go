@@ -69,6 +69,7 @@ type batchOperationSummary struct {
 }
 
 type batchOperationResponse struct {
+	WorkspaceID       string                `json:"workspace_id"`
 	ReadOnly          bool                  `json:"read_only"`
 	SourceReadOnly    bool                  `json:"source_read_only"`
 	Blocked           bool                  `json:"blocked"`

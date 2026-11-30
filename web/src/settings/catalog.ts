@@ -14,7 +14,7 @@ export const settingsCategories: { id: SettingsCategory; label: string; descript
   { id: 'search-index', label: '搜索索引', description: '管理当前工作区的正文检索加速。' },
   { id: 'archives', label: '归档与恢复', description: '检查回收站、制作副本和恢复已有归档。' },
   { id: 'remote', label: '远端归档', description: '管理远端连接、目标仓库和归档批次。' },
-  { id: 'system', label: '系统与更新', description: '查看兼容能力、更新预检和版本切换。' }
+  { id: 'system', label: '系统与更新', description: '管理应用更新，查看数据兼容性与运行环境。' }
 ];
 
 export const settingsItems = {
@@ -29,8 +29,8 @@ export const settingsItems = {
   connection: { category: 'remote', title: '连接与账户', description: '配置 GitHub、检查网络并绑定账户。', scope: '服务设备 · 保存后生效', keywords: 'GitHub 设备 绑定 账户 OAuth Client ID 认证 连接 代理 网络 超时 分片' },
   repositories: { category: 'remote', title: '归档仓库', description: '选择或创建 GitHub 私有仓库作为归档目标。', scope: '远端服务 · 显式操作', keywords: 'GitHub 仓库 私有 创建 目标 repository' },
   remoteArchives: { category: 'remote', title: '远端归档批次', description: '查看、验证或下载已有远端归档。', scope: '操作 · 单独确认', keywords: '远端 provider 下载 分片 校验 删除 恢复' },
-  platform: { category: 'system', title: '平台能力', description: '查看当前系统的只读探测结果与能力限制。', scope: '只读状态', keywords: '平台 OS Linux Windows macOS 锁 探针 权限' },
-  updates: { category: 'system', title: '应用更新', description: '管理自动更新、下载代理、旧版清理和失败恢复。', scope: '全局设置', keywords: '自动 更新 清理 安装包 离线 在线 feed 版本 签名 回滚 ZIP TAR' }
+  platform: { category: 'system', title: '运行环境', description: '查看当前设备支持的功能。', scope: '只读状态', keywords: '平台 OS Linux Windows macOS 锁 探针 权限' },
+  updates: { category: 'system', title: '应用更新', description: '检查新版本，选择适合你的更新方式。', scope: '全局设置', keywords: '自动 后台 更新 下载 暂停 继续 重试 代理 网络 诊断 恢复 保留 清理 安装包 离线 在线 feed 版本 签名 回滚 ZIP TAR' }
 } satisfies Record<string, SettingsItem>;
 
 export type SettingsItemId = keyof typeof settingsItems;

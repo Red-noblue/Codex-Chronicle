@@ -33,7 +33,7 @@ func TestCleanupAPIPreviewExecuteAndReportRetained(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := &LifecycleOptions{Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(), JournalRoot: filepath.Join(t.TempDir(), "journal"), CleanupRoot: registryRoot, CleanupOpenFileProbe: func(context.Context, string) (bool, bool, string) { return false, true, "测试探测成功" }}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/cleanup", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"candidate_count":1`) {
@@ -106,7 +106,7 @@ func TestCleanupAPIDefaultDaemonRemainsReadOnly(t *testing.T) {
 	}
 	// 默认 daemon 没有 LifecycleOptions，因此 cleanup registry 不会开放写入。
 	_ = manifest
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/cleanup/preview", strings.NewReader(`{"artifact_ids":[]}`)))
 	if recorder.Code != http.StatusServiceUnavailable || !strings.Contains(recorder.Body.String(), "cleanup registry") {
@@ -128,7 +128,7 @@ func TestCleanupAPIRegisterRequiresFixtureModeAndPersistsManifest(t *testing.T) 
 		t.Fatal(err)
 	}
 	options := &LifecycleOptions{Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(), JournalRoot: filepath.Join(t.TempDir(), "journal"), CleanupRoot: registryRoot, CleanupOpenFileProbe: func(context.Context, string) (bool, bool, string) { return false, true, "测试探测成功" }}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	body := `{"manifest":{"kind":"staging","target_path":` + strconv.Quote(target) + `,"owner":"api-test","source":"copy staging","rebuildable":true}}`
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/cleanup/register", strings.NewReader(body)))
@@ -146,7 +146,7 @@ func TestCleanupAPIRegisterRequiresFixtureModeAndPersistsManifest(t *testing.T) 
 		t.Fatalf("登记 manifest 未落盘：%v", err)
 	}
 
-	readOnlyHandler := NewServer(root).Handler()
+	readOnlyHandler := workspaceTestHandler(NewServer(root))
 	recorder = httptest.NewRecorder()
 	readOnlyHandler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/cleanup/register", strings.NewReader(body)))
 	if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "fixture registry") {
@@ -167,7 +167,7 @@ func TestCleanupManagementEnablePersistsWithoutGrantingSourceWrite(t *testing.T)
 	options := &LifecycleOptions{CleanupRoot: registryRoot, CleanupOpenFileProbe: func(context.Context, string) (bool, bool, string) { return false, true, "测试进程探测" }}
 	server := NewServerWithOptions(root, nil, options)
 	defer server.Close()
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	response := apiJSON(t, handler, http.MethodGet, "/api/v1/cleanup/settings", "")
 	var status cleanupManagementStatus
 	if json.Unmarshal(response.Body.Bytes(), &status) != nil || status.Enabled || !status.SettingsWritable || server.cleanupArtifactRegistrar() != nil {
@@ -218,7 +218,7 @@ func TestCleanupManagementEnablePersistsWithoutGrantingSourceWrite(t *testing.T)
 	}
 	restarted := NewServerWithOptions(root, nil, options)
 	defer restarted.Close()
-	response = apiJSON(t, restarted.Handler(), http.MethodGet, "/api/v1/cleanup/settings", "")
+	response = apiJSON(t, workspaceTestHandler(restarted), http.MethodGet, "/api/v1/cleanup/settings", "")
 	if json.Unmarshal(response.Body.Bytes(), &status) != nil || !status.Enabled {
 		t.Fatalf("重启应保留管理开关：%s", response.Body.String())
 	}
@@ -256,7 +256,7 @@ func TestCleanupSettingsRejectRegistryInsideSource(t *testing.T) {
 	registryRoot := filepath.Join(root, "runtime", "registry")
 	server := NewServerWithOptions(root, nil, &LifecycleOptions{CleanupRoot: registryRoot})
 	defer server.Close()
-	response := apiJSON(t, server.Handler(), http.MethodPut, "/api/v1/cleanup/settings", `{"enabled":true}`)
+	response := apiJSON(t, workspaceTestHandler(server), http.MethodPut, "/api/v1/cleanup/settings", `{"enabled":true}`)
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "源目录之外") {
 		t.Fatalf("设置写入不能进入工作区源目录：%s", response.Body.String())
 	}

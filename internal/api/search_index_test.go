@@ -309,17 +309,22 @@ func TestSearchIndexTaskIsolatesWorkspaceRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer server.CloseWorkspaceStores()
-	// 模拟切换工作区后仍在运行的任务：移除其注册项不能关闭任务持有的数据库。
-	server.indexTaskMu.Lock()
-	server.indexTask = searchIndexTask{Root: other, Status: "running"}
-	server.indexTaskCancel = func() {}
-	server.indexTaskMu.Unlock()
+	// 模拟另一工作区仍在运行的任务：索引状态已按工作区隔离。
+	view, release, err := server.acquireWorkspace(t.Context(), definition.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	view.indexTaskMu.Lock()
+	view.indexTask = searchIndexTask{Root: other, Status: "running"}
+	view.indexTaskCancel = func() {}
+	view.indexTaskMu.Unlock()
 	if _, err := server.removeWorkspace(t.Context(), definition.ID); err == nil {
 		t.Fatal("仍在构建的工作区被移除了")
 	}
-	server.indexTaskMu.Lock()
-	server.indexTaskCancel = nil
-	server.indexTaskMu.Unlock()
+	view.indexTaskMu.Lock()
+	view.indexTaskCancel = nil
+	view.indexTaskMu.Unlock()
 	if _, err := server.removeWorkspace(t.Context(), definition.ID); err != nil {
 		t.Fatal("停止任务后仍不能移除注册项", err)
 	}

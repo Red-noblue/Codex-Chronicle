@@ -74,7 +74,7 @@ func apiConversationIDs(t *testing.T, handler http.Handler) []string {
 func TestCapabilitiesAreReadOnly(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil)
 	recorder := httptest.NewRecorder()
-	NewServer("").Handler().ServeHTTP(recorder, request)
+	workspaceTestHandler(NewServer("")).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected status: %d", recorder.Code)
@@ -112,7 +112,7 @@ func TestCapabilitiesExposeFixtureWriteBoundary(t *testing.T) {
 		Descriptor:  compat.SyntheticFixtureDescriptor(),
 	})
 	recorder := httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil))
+	workspaceTestHandler(server).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("fixture capabilities request failed: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -136,7 +136,7 @@ func TestRemoteAuthBindsProtectsAndRevokesSession(t *testing.T) {
 	}
 	server := NewServer("")
 	server.SetAuthManager(manager)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil)
@@ -212,7 +212,7 @@ func TestRemoteAuthResetBindingIsLoopbackOnly(t *testing.T) {
 	}
 	server := NewServer("")
 	server.SetAuthManager(manager)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	bindBody := strings.NewReader(`{"code":"` + bootstrap.Code + `","device":"本机","password":"correct horse battery staple"}`)
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/bind", bindBody)
@@ -246,7 +246,7 @@ func TestRemoteAuthResetBindingIsLoopbackOnly(t *testing.T) {
 }
 
 func TestCapabilitiesReportReadOnlyRemoteCatalogConfigured(t *testing.T) {
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchiveCatalog: apiRemoteArchiveCatalog{}}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchiveCatalog: apiRemoteArchiveCatalog{}}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"remote_archive_configured":true`) {
@@ -269,12 +269,12 @@ func TestResourcesExposeAndEnforceDerivedBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/resources", nil))
+	workspaceTestHandler(server).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/resources", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"within_budget":false`) {
 		t.Fatalf("resource endpoint did not expose persistent overflow: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	recorder = httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/catalog/sync", nil))
+	workspaceTestHandler(server).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/catalog/sync", nil))
 	if recorder.Code != http.StatusInsufficientStorage || !strings.Contains(recorder.Body.String(), "资源预算") {
 		t.Fatalf("catalog sync was not blocked by persistent budget: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -303,7 +303,7 @@ func TestResourcesIncludePersistedCopyPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/resources", nil))
+	workspaceTestHandler(server).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/resources", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"within_budget":false`) || !strings.Contains(recorder.Body.String(), ".codex-chronicle-copy-plans") {
 		t.Fatalf("副本计划目录未纳入资源预算：status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -311,7 +311,7 @@ func TestResourcesIncludePersistedCopyPlans(t *testing.T) {
 
 func TestReadinessReportFailsClosedForRealCodexWrites(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	NewServer("").Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/readiness", nil))
+	workspaceTestHandler(NewServer("")).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/readiness", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"status":"not_ready"`) || !strings.Contains(recorder.Body.String(), `"real_codex_write_ready":false`) || !strings.Contains(recorder.Body.String(), `"id":"real-codex-mutation"`) {
 		t.Fatalf("readiness report did not fail closed: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -331,7 +331,7 @@ func TestReadinessReportsRemoteAuthWhenConfigured(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/readiness", nil)
 	request.Header.Set("Authorization", "Bearer "+session.Token)
-	server.Handler().ServeHTTP(recorder, request)
+	workspaceTestHandler(server).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"id":"remote-auth"`) || !strings.Contains(recorder.Body.String(), `"status":"implemented"`) {
 		t.Fatalf("configured remote auth was not reported: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -342,7 +342,7 @@ func TestInventoryUsesConfiguredRootOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "one.jsonl"), []byte("{\"type\":\"session_meta\"}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	server := NewServer(root).Handler()
+	server := workspaceTestHandler(NewServer(root))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/inventory?root=/should/not/be/used", nil)
 	recorder := httptest.NewRecorder()
 	server.ServeHTTP(recorder, request)
@@ -370,7 +370,7 @@ func TestInventorySnapshotMetadataAndRefresh(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "one.jsonl"), []byte("{\"type\":\"session_meta\",\"payload\":{\"id\":\"api-snapshot\"}}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	readInventory := func(path string) (int, map[string]any) {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
@@ -441,7 +441,7 @@ func TestStableCopyEndpointsRequirePrepareThenExplicitExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := NewServer(root)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	destination := filepath.Join(base, "copies", "one")
 
 	previewBody, err := json.Marshal(map[string]any{
@@ -474,7 +474,7 @@ func TestStableCopyEndpointsRequirePrepareThenExplicitExecute(t *testing.T) {
 		t.Fatalf("copy prepare did not complete: %s", prepareTask)
 	}
 	// 新 daemon 只读取落盘摘要即可重新发现待确认计划，不需要把完整文件清单载入 API。
-	restartedHandler := NewServer(root).Handler()
+	restartedHandler := workspaceTestHandler(NewServer(root))
 	restartedRecorder := httptest.NewRecorder()
 	restartedHandler.ServeHTTP(restartedRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/copies", nil))
 	if restartedRecorder.Code != http.StatusOK || !strings.Contains(restartedRecorder.Body.String(), prepareID) {
@@ -507,7 +507,7 @@ func TestStableCopyEndpointsRequirePrepareThenExplicitExecute(t *testing.T) {
 		t.Fatalf("published copy manifest missing: %v", err)
 	}
 	thirdRestartRecorder := httptest.NewRecorder()
-	NewServer(root).Handler().ServeHTTP(thirdRestartRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/copies", nil))
+	workspaceTestHandler(NewServer(root)).ServeHTTP(thirdRestartRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/copies", nil))
 	if thirdRestartRecorder.Code != http.StatusOK || strings.Contains(thirdRestartRecorder.Body.String(), prepareID) {
 		t.Fatalf("已发布计划不应在重启后继续列出：status=%d body=%s", thirdRestartRecorder.Code, thirdRestartRecorder.Body.String())
 	}
@@ -529,7 +529,7 @@ func TestLiveCopyEndpointsPublishPartialSnapshotWhileAssetIsActive(t *testing.T)
 	if err := os.WriteFile(filepath.Join(root, "rollout.jsonl"), []byte(`{"type":"complete"}`+"\n"+`{"type":"pending"`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	destination := filepath.Join(base, "live-copy")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/live-copies", strings.NewReader(`{"destination_root":`+strconv.Quote(destination)+`}`)))
@@ -622,7 +622,7 @@ func TestWorkspaceRegistrySwitchesReadAndCatalogContextWithoutDeletingSources(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 
 	postWorkspace := func(body string) (int, string) {
 		recorder := httptest.NewRecorder()
@@ -739,7 +739,7 @@ func TestInventoryPaginationReturnsTotalsForWindowedWorkspaces(t *testing.T) {
 		}
 	}
 	recorder := httptest.NewRecorder()
-	NewServer(root).Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/inventory?offset=0&limit=1", nil))
+	workspaceTestHandler(NewServer(root)).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/inventory?offset=0&limit=1", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected paged inventory status: %d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -768,7 +768,7 @@ func TestMaintenancePaginationKeepsInventoryResponsesBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/inventory?offset=0&limit=1", nil))
 	if recorder.Code != http.StatusOK {
@@ -861,7 +861,7 @@ func TestInventoryExposesExactAdapterResolution(t *testing.T) {
 		ID: "api-fixture-adapter", SupportedVersions: []string{"fixture-api-v1"},
 		Capabilities: map[compat.Capability]bool{compat.CapabilityRead: true},
 	})
-	handler := NewServerWithOptionsAndRegistry(root, nil, nil, registry).Handler()
+	handler := workspaceTestHandler(NewServerWithOptionsAndRegistry(root, nil, nil, registry))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/inventory", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"id":"api-fixture-adapter"`) || !strings.Contains(recorder.Body.String(), `"matched":true`) {
@@ -878,7 +878,7 @@ func TestConversationDetailExposesCanonicalAssetGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversationID := compat.StableConversationID("detail-thread")
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	for _, path := range []string{"/api/v1/conversations?offset=0&limit=1", "/api/v1/inventory?offset=0&limit=1"} {
 		listRecorder := httptest.NewRecorder()
 		handler.ServeHTTP(listRecorder, httptest.NewRequest(http.MethodGet, path, nil))
@@ -954,7 +954,7 @@ func TestConversationListItemsBoundLargePreviewFields(t *testing.T) {
 }
 
 func TestInventoryRequiresConfiguredRootAndGET(t *testing.T) {
-	server := NewServer("").Handler()
+	server := workspaceTestHandler(NewServer(""))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/inventory", nil)
 	recorder := httptest.NewRecorder()
 	server.ServeHTTP(recorder, request)
@@ -964,7 +964,7 @@ func TestInventoryRequiresConfiguredRootAndGET(t *testing.T) {
 
 	request = httptest.NewRequest(http.MethodPost, "/api/v1/inventory", nil)
 	recorder = httptest.NewRecorder()
-	NewServer(t.TempDir()).Handler().ServeHTTP(recorder, request)
+	workspaceTestHandler(NewServer(t.TempDir())).ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("unexpected method status: %d", recorder.Code)
 	}
@@ -976,7 +976,7 @@ func TestSourceRangeReadsOnlyConfiguredRelativeFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "one.jsonl"), content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	server := NewServer(root).Handler()
+	server := workspaceTestHandler(NewServer(root))
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/source-range?path=one.jsonl&start=0&length=7", nil)
 	recorder := httptest.NewRecorder()
 	server.ServeHTTP(recorder, request)
@@ -1003,7 +1003,7 @@ func TestCatalogSyncRequiresExplicitStoreAndWritesDerivedDatabase(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(root, "one.jsonl"), []byte("{\"type\":\"session_meta\"}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	withoutStore := NewServer(root).Handler()
+	withoutStore := workspaceTestHandler(NewServer(root))
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/catalog/sync", nil)
 	recorder := httptest.NewRecorder()
 	withoutStore.ServeHTTP(recorder, request)
@@ -1016,7 +1016,7 @@ func TestCatalogSyncRequiresExplicitStoreAndWritesDerivedDatabase(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer archive.Close()
-	server := NewServerWithStore(root, archive).Handler()
+	server := workspaceTestHandler(NewServerWithStore(root, archive))
 	recorder = httptest.NewRecorder()
 	server.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
@@ -1045,7 +1045,7 @@ func TestConversationAndSearchEndpointsExposeReadOnlyEvidence(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "rollout.jsonl"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/conversations?limit=10", nil))
 	if recorder.Code != http.StatusOK {
@@ -1103,7 +1103,7 @@ func TestConversationSummaryAndBatchSummaryTaskAreReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	ids := apiConversationIDs(t, handler)
 	if len(ids) != 1 {
 		t.Fatalf("unexpected conversation IDs: %v", ids)
@@ -1195,7 +1195,7 @@ func TestConversationProjectRelationIsReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	ids := apiConversationIDs(t, handler)
 	if len(ids) != 1 || ids[0] != compat.StableConversationID("project-api-thread") {
 		t.Fatalf("unexpected project conversation IDs: %v", ids)
@@ -1238,7 +1238,7 @@ func TestOfflineUpdateAPIRequiresIndependentInstallRootAndSupportsRollback(t *te
 	bundleV2 := makeAPIUpdateBundle(t, "2.0.0", "api-v2")
 	server := NewServer(root)
 	server.SetUpdateManager(manager)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/update/status", nil))
@@ -1317,7 +1317,7 @@ func TestOnlineUpdateAPIChecksDownloadsAndPreparesPlan(t *testing.T) {
 	}
 	serverWithUpdate := NewServer(t.TempDir())
 	serverWithUpdate.SetUpdateManager(manager)
-	handler := serverWithUpdate.Handler()
+	handler := serverWithUpdate.testWorkspaceHandler()
 
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, "/api/v1/update/proxy", strings.NewReader(`{"proxy_url":"http://127.0.0.1:7890"}`)))
@@ -1367,7 +1367,7 @@ func TestHealthPreflightExposesReadOnlyMigrationAndAdapterChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer archive.Close()
-	handler := NewServerWithStore(root, archive).Handler()
+	handler := workspaceTestHandler(NewServerWithStore(root, archive))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/health/preflight", nil))
 	if recorder.Code != http.StatusOK {
@@ -1452,7 +1452,7 @@ func TestConversationFiltersValidateTimeAndMetadataRanges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "rollout.jsonl"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/conversations?model=gpt-test&from=2026-09-01&to=2026-11-01&max_bytes=10000", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"total":1`) {
@@ -1486,7 +1486,7 @@ func TestInventoryConversationByteFilterUsesUnfilteredAssetSizes(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 	query := "/api/v1/inventory?q=rollout&conversation_min_bytes=1000"
-	NewServer(root).Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, query, nil))
+	workspaceTestHandler(NewServer(root)).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, query, nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"conversation_total":1`) {
 		t.Fatalf("conversation byte filter was calculated from filtered files: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -1503,7 +1503,7 @@ func TestAnalyticsAndMaintenanceEndpointsAreReadOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "tmp", "stale.tmp"), []byte("temporary"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	for _, path := range []string{"/api/v1/analytics", "/api/v1/maintenance"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
@@ -1533,7 +1533,7 @@ func TestMaintenanceFixturePreviewAndExecuteIsolatesSelectedTemporaryFile(t *tes
 		Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(),
 		JournalRoot: journalRoot, TrashRoot: trashRoot,
 	}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/maintenance/preview", strings.NewReader(`{"paths":["tmp/stale.tmp"]}`)))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"blocked":false`) {
@@ -1572,7 +1572,7 @@ func TestMaintenancePreviewRemainsReadOnlyForDefaultDaemon(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	NewServer(root).Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/maintenance/preview", strings.NewReader(`{"paths":["tmp/stale.tmp"]}`)))
+	workspaceTestHandler(NewServer(root)).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/maintenance/preview", strings.NewReader(`{"paths":["tmp/stale.tmp"]}`)))
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), `"read_only":true`) || !(strings.Contains(recorder.Body.String(), "只允许生成计划") || runtime.GOOS == "windows" && strings.Contains(recorder.Body.String(), "文件状态不是 stable")) {
 		t.Fatalf("maintenance preview unexpectedly writable: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -1586,7 +1586,7 @@ func TestOperationPreviewFailsClosedForGenericReadonlyAdapter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "rollout.jsonl"), []byte("{\"type\":\"session_meta\",\"payload\":{\"id\":\"preview-thread\"}}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/conversations", nil))
 	if recorder.Code != http.StatusOK {
@@ -1613,7 +1613,7 @@ func TestOperationPreviewFailsClosedForGenericReadonlyAdapter(t *testing.T) {
 
 func TestOperationExecuteIsDisabledByDefault(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	NewServer(t.TempDir()).Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/operations/execute", strings.NewReader(`{"conversation_id":"x"}`)))
+	workspaceTestHandler(NewServer(t.TempDir())).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/operations/execute", strings.NewReader(`{"conversation_id":"x"}`)))
 	if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), `"read_only":true`) {
 		t.Fatalf("unexpected default execute response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -1625,7 +1625,7 @@ func TestOperationPreviewUsesExplicitFixtureDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := &LifecycleOptions{Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor()}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	listRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(listRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/conversations", nil))
 	var list struct {
@@ -1653,7 +1653,7 @@ func TestBatchOperationPreviewDeduplicatesIDsAndReportsPerItemBlock(t *testing.T
 		t.Fatal(err)
 	}
 	options := &LifecycleOptions{Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor()}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	ids := apiConversationIDs(t, handler)
 	if len(ids) != 2 {
 		t.Fatalf("unexpected fixture conversation IDs: %v", ids)
@@ -1705,7 +1705,7 @@ func TestBatchOperationExecuteFixtureDeletesEachItemWithIndependentJournals(t *t
 	}
 	journalRoot := filepath.Join(t.TempDir(), "journal")
 	options := &LifecycleOptions{Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(), JournalRoot: journalRoot}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	ids := apiConversationIDs(t, handler)
 	if len(ids) != 2 {
 		t.Fatalf("unexpected fixture conversation IDs: %v", ids)
@@ -1761,7 +1761,7 @@ func TestOperationRecoveryListsAndRestoresPendingJournal(t *testing.T) {
 
 	handler := NewServerWithOptions(root, nil, &LifecycleOptions{
 		Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(), JournalRoot: journals, TrashRoot: trashRoot,
-	}).Handler()
+	}).testWorkspaceHandler()
 	listRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(listRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/operations/recovery", nil))
 	if listRecorder.Code != http.StatusOK || !strings.Contains(listRecorder.Body.String(), `"operation_id":"op-recovery-test"`) || !strings.Contains(listRecorder.Body.String(), `"phase":"needs_review"`) || !strings.Contains(listRecorder.Body.String(), `"disposition":"rollbackable"`) || !strings.Contains(listRecorder.Body.String(), `"can_rollback":true`) {
@@ -1804,7 +1804,7 @@ func TestOperationPreviewFailsClosedWhenActivityProbeFindsOpenProcess(t *testing
 		Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(),
 		ActivityOptions: activityOptions,
 	}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	listRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(listRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/conversations", nil))
 	var list struct {
@@ -1831,7 +1831,7 @@ func TestOperationExecuteRejectsNonFixtureLifecycleMode(t *testing.T) {
 	}
 	options := &LifecycleOptions{Enabled: true, Descriptor: compat.SyntheticFixtureDescriptor(), JournalRoot: filepath.Join(t.TempDir(), "journal")}
 	recorder := httptest.NewRecorder()
-	NewServerWithOptions(root, nil, options).Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/operations/execute", strings.NewReader(`{"conversation_id":"non-fixture","permanent_delete":true,"confirmation_code":"4821"}`)))
+	workspaceTestHandler(NewServerWithOptions(root, nil, options)).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/operations/execute", strings.NewReader(`{"conversation_id":"non-fixture","permanent_delete":true,"confirmation_code":"4821"}`)))
 	if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), "合成 fixture") {
 		t.Fatalf("unexpected non-fixture execute response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -1851,7 +1851,7 @@ func TestOperationExecuteRejectsLifecycleDestinationInsideSource(t *testing.T) {
 		JournalRoot: filepath.Join(root, "journal"),
 	}
 	recorder := httptest.NewRecorder()
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	recorder = executeReviewedAPI(t, handler, "/api/v1/operations/execute", `{"conversation_id":"`+apiConversationIDs(t, handler)[0]+`","permanent_delete":true}`)
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "journal 目录不能位于源根内") {
 		t.Fatalf("unexpected nested destination response: status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -1871,7 +1871,7 @@ func TestOperationExecuteFixturePermanentDeleteRequiresExplicitMode(t *testing.T
 		Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(),
 		ArchiveRoot: filepath.Join(t.TempDir(), "archives"), JournalRoot: filepath.Join(t.TempDir(), "journal"),
 	}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	listRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(listRecorder, httptest.NewRequest(http.MethodGet, "/api/v1/conversations", nil))
 	var list struct {
@@ -1918,7 +1918,7 @@ func TestLocalArchiveRestoreUsesPreviewAndExecutionJournal(t *testing.T) {
 	}
 	target := filepath.Join(t.TempDir(), "restored")
 	options := &LifecycleOptions{Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(), ArchiveRoot: archiveRoot, JournalRoot: filepath.Join(t.TempDir(), "journal")}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	previewRecorder := httptest.NewRecorder()
 	previewBody := `{"archive_path":` + strconv.Quote(created.Directory) + `,"target_root":` + strconv.Quote(target) + `}`
 	handler.ServeHTTP(previewRecorder, httptest.NewRequest(http.MethodPost, "/api/v1/archives/local/restore/preview", strings.NewReader(previewBody)))
@@ -1962,7 +1962,7 @@ func TestOperationExecuteCleansCommittedCatalogDerivatives(t *testing.T) {
 		Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(),
 		ArchiveRoot: filepath.Join(t.TempDir(), "archives"), JournalRoot: filepath.Join(t.TempDir(), "journal"),
 	}
-	handler := NewServerWithOptions(root, archive, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, archive, options))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/catalog/sync", nil))
 	if recorder.Code != http.StatusOK {
@@ -2029,7 +2029,7 @@ func TestOperationExecuteBlocksControlPlaneDeletionWithoutAdapter(t *testing.T) 
 	options := &LifecycleOptions{
 		Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(), JournalRoot: journalRoot,
 	}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	ids := apiConversationIDs(t, handler)
 	if len(ids) != 1 {
 		t.Fatalf("unexpected control-plane conversation list: %v", ids)
@@ -2077,7 +2077,7 @@ func assertAPIControlPlaneRowsRemain(t *testing.T, databasePath string) {
 
 func TestTrashDetectionEndpointIsReadOnly(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	NewServer("").Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/platform/trash", nil))
+	workspaceTestHandler(NewServer("")).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/platform/trash", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "read_only") || !strings.Contains(recorder.Body.String(), "candidate_path") {
 		t.Fatalf("unexpected trash detection response: status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
@@ -2102,7 +2102,7 @@ func TestTrashSettingsEndpointPersistsAndUsesCustomPath(t *testing.T) {
 	}
 	server := NewServer(root)
 	server.SetTrashSettingsStore(settingsStore)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/platform/trash/settings", strings.NewReader(`{"custom_path":`+strconv.Quote(custom)+`}`))
 	response := httptest.NewRecorder()
@@ -2149,7 +2149,7 @@ func TestGitHubAuthEndpointsKeepTokensOutOfResponses(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer auth.Close()
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{GitHubAuth: auth}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{GitHubAuth: auth}))
 
 	start := httptest.NewRecorder()
 	handler.ServeHTTP(start, httptest.NewRequest(http.MethodPost, "/api/v1/github/auth/start", nil))
@@ -2198,7 +2198,7 @@ func TestGitHubAuthEndpointsKeepTokensOutOfResponses(t *testing.T) {
 }
 
 func TestGitHubAuthEndpointsReportUnconfiguredService(t *testing.T) {
-	handler := NewServer("").Handler()
+	handler := workspaceTestHandler(NewServer(""))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/github/auth/status", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"configured":false`) {
@@ -2305,7 +2305,7 @@ func copyAPIArchiveTree(source, destination string) error {
 }
 
 func TestGitHubArchiveCatalogEndpointsAreReadOnly(t *testing.T) {
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchiveCatalog: apiRemoteArchiveCatalog{}}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchiveCatalog: apiRemoteArchiveCatalog{}}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/github/archives", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "remote-001") || !strings.Contains(recorder.Body.String(), `"read_only":true`) {
@@ -2333,7 +2333,7 @@ func (apiWebDAVArchiveCatalog) ProviderInfo() archive.RemoteArchiveProviderInfo 
 }
 
 func TestGenericRemoteArchiveEndpointExposesProviderIdentity(t *testing.T) {
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchiveCatalog: apiWebDAVArchiveCatalog{}}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchiveCatalog: apiWebDAVArchiveCatalog{}}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"id":"webdav"`) || !strings.Contains(recorder.Body.String(), `"remote_archive_provider_ready":true`) {
@@ -2356,7 +2356,7 @@ func TestGenericRemoteArchiveEndpointExposesProviderIdentity(t *testing.T) {
 func TestGitHubArchiveDownloadRequiresPreviewAndConfiguredRecoveryRoot(t *testing.T) {
 	recoveryRoot := t.TempDir()
 	recovery := &apiRemoteArchiveRecovery{}
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchive: recovery, RemoteRecoveryRoot: recoveryRoot}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchive: recovery, RemoteRecoveryRoot: recoveryRoot}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/github/archives/remote-001/download/preview", strings.NewReader(`{"destination":`+strconv.Quote(filepath.Join(recoveryRoot, "downloads"))+`}`)))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"operation_id"`) || !strings.Contains(recorder.Body.String(), "remote-001") {
@@ -2403,7 +2403,7 @@ func TestRemoteArchiveRestoreReusesLocalRestoreCore(t *testing.T) {
 	handler := NewServerWithOptions(sourceRoot, nil, &LifecycleOptions{
 		Enabled: true, FixtureOnly: true, ArchiveRoot: archiveRoot, JournalRoot: journalRoot,
 		RemoteArchive: provider, RemoteArchiveCatalog: provider,
-	}).Handler()
+	}).testWorkspaceHandler()
 
 	body := `{"target_root":` + strconv.Quote(targetRoot) + `}`
 	recorder := httptest.NewRecorder()
@@ -2462,7 +2462,7 @@ func TestRemoteArchiveRestoreEncryptedFailuresCleanStaging(t *testing.T) {
 		RemoteArchive: provider, RemoteArchiveCatalog: provider,
 	}
 	server := NewServerWithOptions(sourceRoot, nil, options)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	targetRoot := filepath.Join(t.TempDir(), "wrong-password-target")
 	body := `{"target_root":` + strconv.Quote(targetRoot) + `,"archive_password":"错误密码"}`
 	recorder := httptest.NewRecorder()
@@ -2554,7 +2554,7 @@ func assertRemoteRestoreStagingEmpty(t *testing.T, archiveRoot string) {
 
 func TestGitHubArchiveDeleteRequiresPreviewAndExactConfirmation(t *testing.T) {
 	recovery := &apiRemoteArchiveRecovery{}
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchive: recovery}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(t.TempDir(), nil, &LifecycleOptions{RemoteArchive: recovery}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/github/archives/remote-001/delete/preview", strings.NewReader(`{}`)))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"confirmation_required":"remote-001"`) {
@@ -2589,7 +2589,7 @@ func (apiGitHubRepositoryCatalog) CreatePrivateRepository(_ context.Context, nam
 }
 
 func TestGitHubRepositoryEndpointsListAndCreatePrivateRepository(t *testing.T) {
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{GitHubRepositories: apiGitHubRepositoryCatalog{}}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{GitHubRepositories: apiGitHubRepositoryCatalog{}}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/github/repositories", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "chronicle-archive") || !strings.Contains(recorder.Body.String(), `"source_read_only":true`) {
@@ -2642,7 +2642,7 @@ func (s *apiGitHubArchiveSelector) ClearArchiveRepository(context.Context) error
 
 func TestGitHubArchiveTargetEndpointSelectsAndClearsLocalTarget(t *testing.T) {
 	selector := &apiGitHubArchiveSelector{}
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchive: selector, RemoteArchiveCatalog: selector}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchive: selector, RemoteArchiveCatalog: selector}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/github/archive-target", nil))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"configured":false`) {
@@ -2677,7 +2677,7 @@ func (apiPublicGitHubRepositoryCatalog) CreatePrivateRepository(context.Context,
 
 func TestGitHubArchiveTargetRejectsPublicRepositoryWhenCatalogAvailable(t *testing.T) {
 	selector := &apiGitHubArchiveSelector{}
-	handler := NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchive: selector, GitHubRepositories: apiPublicGitHubRepositoryCatalog{}}).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions("", nil, &LifecycleOptions{RemoteArchive: selector, GitHubRepositories: apiPublicGitHubRepositoryCatalog{}}))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, "/api/v1/github/archive-target", strings.NewReader(`{"owner":"owner","repository":"public-archive"}`)))
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "私有") {
@@ -2690,7 +2690,7 @@ func TestScanTaskEndpointAndSSEAreReadOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "task.jsonl"), []byte("{\"type\":\"session_meta\",\"payload\":{\"id\":\"task-api\"}}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewServer(root).Handler()
+	handler := workspaceTestHandler(NewServer(root))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/tasks/scan", nil))
 	if recorder.Code != http.StatusAccepted {
@@ -2733,7 +2733,7 @@ func TestSearchUsesCatalogFTSWhenAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer archive.Close()
-	handler := NewServerWithStore(root, archive).Handler()
+	handler := workspaceTestHandler(NewServerWithStore(root, archive))
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/catalog/sync", nil))
 	if recorder.Code != http.StatusOK {

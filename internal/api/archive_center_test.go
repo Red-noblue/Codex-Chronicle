@@ -29,12 +29,12 @@ func TestArchiveCenterDeleteLocalRemovesWholeArchiveAndHidesLastCopy(t *testing.
 	}
 	server.cloud = state
 
-	previewResponse := archiveCenterRequest(t, server.Handler(), http.MethodPost, "/api/v1/archive-center/"+task.ID+"/preview", map[string]any{"action": "delete_local", "source": "local"}, http.StatusOK)
+	previewResponse := archiveCenterRequest(t, workspaceTestHandler(server), http.MethodPost, "/api/v1/archive-center/"+task.ID+"/preview", map[string]any{"action": "delete_local", "source": "local"}, http.StatusOK)
 	var preview archiveManagementReview
 	if err := json.Unmarshal(previewResponse, &preview); err != nil || preview.ID == "" || preview.Code == "" {
 		t.Fatalf("本地删除预览缺少确认信息: preview=%+v err=%v", preview, err)
 	}
-	archiveCenterRequest(t, server.Handler(), http.MethodPost, "/api/v1/archive-center/"+task.ID+"/execute", map[string]any{
+	archiveCenterRequest(t, workspaceTestHandler(server), http.MethodPost, "/api/v1/archive-center/"+task.ID+"/execute", map[string]any{
 		"preview_id": preview.ID, "confirmation_code": preview.Code, "confirm": true,
 	}, http.StatusAccepted)
 
@@ -63,7 +63,7 @@ func TestArchiveCenterDeleteLocalRemovesWholeArchiveAndHidesLastCopy(t *testing.
 	}
 
 	response := httptest.NewRecorder()
-	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/archive-center", nil))
+	workspaceTestHandler(server).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/archive-center", nil))
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), task.ID) {
 		t.Fatalf("最后一个副本删除后仍显示在活动归档列表: status=%d body=%s", response.Code, response.Body.String())
 	}

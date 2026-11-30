@@ -942,7 +942,7 @@ class AuthorizedLiveTests(unittest.TestCase):
         self.assertFalse(destination.exists())
 
     def test_cloud_export_refuses_unknown_schema(self):
-        with sqlite3.connect(self.root / 'logs_2.sqlite') as conn:
+        with contextlib.closing(sqlite3.connect(self.root / 'logs_2.sqlite')) as conn, conn:
             conn.execute('CREATE TABLE unknown_schema(x TEXT)')
         with self.assertRaisesRegex(RuntimeError, '未知 schema'):
             live.backup_snapshot(self.root, self.ids, None)
@@ -1139,7 +1139,7 @@ class AuthorizedLiveTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, '目标活动'):
                 live.archive_restore_preview(self.root, exported, None)
         preview = live.archive_restore_preview(self.root, exported, None)
-        with sqlite3.connect(self.root / 'state_5.sqlite') as connection:
+        with contextlib.closing(sqlite3.connect(self.root / 'state_5.sqlite')) as connection, connection:
             connection.execute('BEGIN IMMEDIATE')
             with self.assertRaises(sqlite3.OperationalError):
                 live.archive_restore_apply(self.root, exported, work, None, preview['digest'])

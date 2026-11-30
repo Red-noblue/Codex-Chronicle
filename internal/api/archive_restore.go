@@ -15,10 +15,12 @@ import (
 )
 
 type localArchiveRestorePlan struct {
-	Plan      operation.ArchiveRestorePlan
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	Executing bool
+	WorkspaceID string
+	Generation  uint64
+	Plan        operation.ArchiveRestorePlan
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	Executing   bool
 }
 
 type localArchiveRestoreRequest struct {
@@ -99,6 +101,9 @@ func (s *Server) localArchiveRestoreRecoveryList(writer http.ResponseWriter, req
 			errors = append(errors, fmt.Sprintf("解析 %s 失败: %v", item.Name(), loadErr))
 			continue
 		}
+		if entry.Plan.Root != "" && !samePath(entry.Plan.Root, s.currentRoot()) {
+			continue
+		}
 		if !lifecycle.RestoreNeedsRecovery(entry) {
 			continue
 		}
@@ -147,6 +152,10 @@ func (s *Server) localArchiveRestoreRecoveryExecute(writer http.ResponseWriter, 
 	entry, err := lifecycle.LoadRestoreJournal(request.Context(), journalPath)
 	if err != nil {
 		writeJSON(writer, http.StatusConflict, map[string]any{"read_only": true, "blocked": true, "error": err.Error()})
+		return
+	}
+	if entry.Plan.Root != "" && !samePath(entry.Plan.Root, s.currentRoot()) {
+		scopeError(writer, "workspace_mismatch", "恢复 journal 属于其他工作区")
 		return
 	}
 	if _, err := s.validateLocalArchivePath(entry.ArchivePath); err != nil {
@@ -202,6 +211,10 @@ func (s *Server) localArchiveRestorePreview(writer http.ResponseWriter, request 
 		writeJSON(writer, http.StatusConflict, map[string]any{"read_only": true, "blocked": true, "error": err.Error()})
 		return
 	}
+	if err := s.validateWorkspaceDestination(target); err != nil {
+		scopeError(writer, "workspace_mismatch", err.Error())
+		return
+	}
 	plan, err := operation.PreviewArchiveRestore(request.Context(), archivePath, target, sourceJournal, input.ArchivePassword)
 	if err != nil {
 		writeJSON(writer, http.StatusConflict, map[string]any{"read_only": true, "blocked": true, "error": err.Error()})
@@ -216,7 +229,7 @@ func (s *Server) localArchiveRestorePreview(writer http.ResponseWriter, request 
 		return
 	}
 	now := time.Now().UTC()
-	stored := &localArchiveRestorePlan{Plan: plan, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
+	stored := &localArchiveRestorePlan{WorkspaceID: s.currentWorkspace().Definition.ID, Generation: s.writeGeneration(), Plan: plan, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	s.localRestoreMu.Lock()
 	s.pruneLocalArchiveRestorePlansLocked(now)
 	s.localRestorePlans[plan.RestoreOperationID] = stored
@@ -253,6 +266,16 @@ func (s *Server) localArchiveRestoreExecute(writer http.ResponseWriter, request 
 		writeError(writer, http.StatusNotFound, "恢复预览不存在或已过期")
 		return
 	}
+	if stored.WorkspaceID != s.currentWorkspace().Definition.ID {
+		s.localRestoreMu.Unlock()
+		scopeError(writer, "workspace_mismatch", "恢复预览属于其他工作区")
+		return
+	}
+	if stored.Generation+1 != s.writeGeneration() {
+		s.localRestoreMu.Unlock()
+		scopeError(writer, "plan_stale", "源数据操作已变化，请重新预览恢复计划")
+		return
+	}
 	if stored.Executing {
 		s.localRestoreMu.Unlock()
 		writeError(writer, http.StatusConflict, "恢复操作正在执行")
@@ -269,6 +292,10 @@ func (s *Server) localArchiveRestoreExecute(writer http.ResponseWriter, request 
 		return
 	}
 
+	if err := s.validateWorkspaceDestination(plan.TargetRoot); err != nil {
+		scopeError(writer, "workspace_mismatch", err.Error())
+		return
+	}
 	result, restoreErr := operation.ExecuteArchiveRestore(request.Context(), plan, s.lifecycle.JournalRoot, operation.RestoreExecutionOptions{ArchivePassword: input.ArchivePassword, ControlPlaneMutation: s.lifecycle.ControlPlaneMutation})
 	s.localRestoreMu.Lock()
 	delete(s.localRestorePlans, operationID)

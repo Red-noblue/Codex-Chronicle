@@ -22,7 +22,7 @@ func TestRetainedBatchPreviewDoesNotAuthorizeExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := NewServer(root)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	ids := apiConversationIDs(t, handler)
 	if len(ids) != 1 {
 		t.Fatalf("期望一个测试会话: %v", ids)

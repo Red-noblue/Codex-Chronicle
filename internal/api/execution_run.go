@@ -38,6 +38,7 @@ func (s *Server) publishExecutionTask(task *executionTask, begin bool) error {
 			s.tasks.InvalidateInventory(task.SourceRoot)
 		}
 		s.executionTasks[task.ID] = cloneExecutionTask(task)
+		s.views.publish(task.WorkspaceID, "tasks_changed")
 		s.executionActive = ""
 		return err
 	}
@@ -48,6 +49,7 @@ func (s *Server) publishExecutionTask(task *executionTask, begin bool) error {
 		s.tasks.InvalidateInventory(task.SourceRoot)
 	}
 	s.executionTasks[task.ID] = cloneExecutionTask(task)
+	s.views.publish(task.WorkspaceID, "tasks_changed")
 	if task.State != "running" {
 		if finished && task.Completed > 0 {
 			s.tasks.StartInventoryWithOptions(task.SourceRoot, application.ScanOptions{})

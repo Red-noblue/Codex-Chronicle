@@ -1,8 +1,11 @@
 <!-- 中文说明：本地优先工作台，以逻辑对话为主视图，并保留底层资产证据和人工确认入口。 -->
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { Activity, ArrowLeft, ArrowRight, Check, ChevronRight, Copy, Database, ExternalLink, FolderOpen, KeyRound, Inbox, ListFilter, LoaderCircle, MessagesSquare, PanelLeft, RefreshCw, Search, ShieldCheck, TriangleAlert, X } from '@lucide/svelte';
+  import { globalAPI, workspaceURL, watchWorkspace, verifyWorkspaceResponse, type ActiveOperation, type ViewState } from './workspace-sync';
+  import { Activity, ArrowLeft, ArrowRight, Check, ChevronRight, Copy, Database, Download, ExternalLink, FolderOpen, KeyRound, Inbox, ListFilter, LoaderCircle, MessagesSquare, PanelLeft, RefreshCw, Search, ShieldCheck, TriangleAlert, X } from '@lucide/svelte';
   import HelpBubble from './HelpBubble.svelte';
+  import { describeUpdate } from './settings/update-status';
+  import './settings/updates.css';
   import CompatibilitySettings from './settings/CompatibilitySettings.svelte';
   import ThemeSwitcher from './ThemeSwitcher.svelte';
   import { initializePreferences, readPreference, savePreference } from './preferences';
@@ -38,7 +41,7 @@
   import { executionResultLabel, type ExecutionConfirmation, type ExecutionTask } from './sessions/execution';
   import { archiveLocationMissing, destinationsReady, type OperationDestinations } from './sessions/destinations';
   import { emptySessionFilters, parseSearchScope, parseSessionView, sessionViewSearch, type FilterSnapshot, type SearchScope } from './sessions/view-state';
-  import { completedRemovalIDs, readConversationSelection, writeConversationSelection } from './sessions/selection';
+  import { completedRemovalIDs, selectionRemovalIDs, readConversationSelection, writeConversationSelection } from './sessions/selection';
   import { projectFamilies, reviewFamilyItems } from './sessions/families';
 
   type AssetStatus = 'stable' | 'active_writing' | 'growing' | 'pending_jsonl_line' | 'open_by_process' | 'writer_lock_observed' | 'stale_lock' | 'sqlite_wal_present' | 'source_changed_during_probe' | 'blocked_for_mutation' | 'unknown' | 'conflict' | 'unsupported';
@@ -805,12 +808,23 @@
   let inventoryReady = false;
   let workspaces: WorkspaceDefinition[] = [];
   let currentWorkspace: WorkspaceDefinition | null = null;
+  let workspaceUnavailable = false;
+  let workspaceScopeReady = false;
+  let workspaceRequestVersion = 0;
+  let workspaceRequests = new AbortController();
+  let stopWorkspaceSync: (() => void) | undefined;
+  let activeWrite: ActiveOperation | null = null;
+  let workspaceRecoveryRequired = false;
+  let viewSyncMessage = '';
+  let removedConversationMessage = '';
+  let lastViewState: ViewState | null = null;
   let workspaceLoading = false;
   let workspaceMessage = '';
   let workspaceName = '';
   let workspaceRoot = '';
   let workspaceArchiveDB = '';
   let workspacePersisted: boolean | null = null;
+  let workspaceDefaultID = "";
   let workspaceRegistryPath = '';
   let workspaceCandidates: CodexHomeCandidate[] = [];
   let workspaceDiscoveryLoading = false;
@@ -991,6 +1005,7 @@
   let updateRestartRequired = false;
   let updatePreflight: UpdatePreflight | null = null;
   let onlineUpdate: OnlineCheck | null = null;
+  let updateCheckError = '';
   let updateProxyURL = '';
   let updateProxyScheme = 'http';
   let updateProxyAddress = '127.0.0.1:7890';
@@ -1006,7 +1021,8 @@
     { minutes: 10080, label: '7 天' }, { minutes: 43200, label: '30 天' }
   ];
   let updateStatusPolling = false;
-  let updateAnchorHandled = false;
+  let updateStatusLoaded = false;
+  let updateTechnicalOpen = false;
   let updateMessage = '';
   let updateDiagnosticsExporting = false;
   let updateDiagnosticsMessage = '';
@@ -1262,17 +1278,21 @@
   }
   $: operationChosen = operationOptions.archive || operationOptions.trash || operationOptions.permanent_delete;
   $: operationSelectionError = archiveLocationMissing(operationOptions) ? '归档至少选择一个保存位置' : '';
-  $: operationExecutable = Boolean(lifecycleWritesEnabled && (sourcePolicy !== 'readonly' || (!operationOptions.trash && !operationOptions.permanent_delete)) && !executionTasks.some(task => task.state === 'running') && impactPreview?.preview_id && !previewLoading && impactPreview?.plan?.status === 'prepared' && !impactPreview.blocked && (!operationOptions.encrypted || operationArchivePassword.trim()));
-  $: batchOperationExecutable = Boolean(lifecycleWritesEnabled && (sourcePolicy !== 'readonly' || (!operationOptions.trash && !operationOptions.permanent_delete)) && !executionTasks.some(task => task.state === 'running') && batchOperationPreview?.preview_id && batchOperationPreview && !batchOperationPreview.blocked && batchOperationPreview.items.length && batchOperationPreview.items.every((item) => !item.blocked && !item.completed && !item.result && item.plan?.status === 'prepared') && (!operationOptions.encrypted || operationArchivePassword.trim()));
+  $: operationExecutable = Boolean(lifecycleWritesEnabled && !activeWrite && !workspaceRecoveryRequired && (sourcePolicy !== 'readonly' || (!operationOptions.trash && !operationOptions.permanent_delete)) && !executionTasks.some(task => task.state === 'running') && impactPreview?.preview_id && !previewLoading && impactPreview?.plan?.status === 'prepared' && !impactPreview.blocked && (!operationOptions.encrypted || operationArchivePassword.trim()));
+  $: batchOperationExecutable = Boolean(lifecycleWritesEnabled && !activeWrite && !workspaceRecoveryRequired && (sourcePolicy !== 'readonly' || (!operationOptions.trash && !operationOptions.permanent_delete)) && !executionTasks.some(task => task.state === 'running') && batchOperationPreview?.preview_id && batchOperationPreview && !batchOperationPreview.blocked && batchOperationPreview.items.length && batchOperationPreview.items.every((item) => !item.blocked && !item.completed && !item.result && item.plan?.status === 'prepared') && (!operationOptions.encrypted || operationArchivePassword.trim()));
   $: batchSharedError = batchOperationPreview?.items.length && batchOperationPreview.items.every(item => item.blocked && item.error === batchOperationPreview?.items[0].error) ? batchOperationPreview.items[0].error || '' : '';
   // 隐藏面板会测到零高度，保留上一次有效行高，避免虚拟列表出现除零和空白。
   $: if (measuredConversationRowHeight > 0) conversationRowHeight = measuredConversationRowHeight;
 
-  // 中文说明：托盘直达链接等待异步设置内容渲染后仅定位一次，后续轮询不打断用户滚动。
-  $: if (applicationStarted && activeWorkspace === 'settings' && updateStatus && !updateAnchorHandled && window.location.hash === '#setting-updates') {
-    updateAnchorHandled = true;
-    void tick().then(() => document.getElementById('setting-updates')?.scrollIntoView({ block: 'start' }));
-  }
+  // 中文说明：首页只显示当前阶段和主要操作，详细信息按需展开；所有操作仍调用原有更新接口。
+  $: updateOverview = updateStatus ? describeUpdate(updateStatus, {
+    checking: updateAction === 'check', checkFailed: Boolean(updateCheckError), blocked: updatePreflight?.blocked, restartRequired: updateRestartRequired,
+    prepared: Boolean(preparedUpdateID()), localPlan: Boolean(updatePlan), check: onlineUpdate
+  }) : null;
+  $: updateProgressPercent = updateStatus?.download && updateStatus.download.total_bytes > 0
+    ? Math.max(0, Math.min(100, Math.round(updateStatus.download.received_bytes * 100 / updateStatus.download.total_bytes))) : null;
+  $: updateCheckedAt = onlineUpdate?.checked_at || updateStatus?.automatic?.last_checked_at || '';
+  $: updateTargetVersion = updatePlan?.version || (onlineUpdate?.available ? onlineUpdate.release?.version : updateStatus?.automatic?.target_version) || '';
 
   onMount(() => {
     applyBrowserRoute();
@@ -1280,19 +1300,26 @@
     loadDensity();
     const handlePreferencesError = () => { preferencesStorageError = true; };
     window.addEventListener('chronicle-preferences-error', handlePreferencesError);
+    const handleWorkspaceRegistryChanged = () => { void loadWorkspaces(true); };
+    window.addEventListener('chronicle-workspaces-changed', handleWorkspaceRegistryChanged);
     void startApplicationWhenAuthorized();
     const handlePopstate = () => applyBrowserRoute();
     const handleFocus = () => {
       if (applicationStarted && inventoryReady) void loadExecutionTasks();
       if (applicationStarted && activeWorkspace === 'settings' && settingsCategory === 'remote') void loadGitHubStatus();
     };
+    let userActivityPending = true;
+    const markUserActivity = () => { userActivityPending = true; };
     const reportUpdateActivity = () => {
       if (applicationStarted && document.visibilityState === 'visible') {
+        if (userActivityPending) {
+        userActivityPending = false;
         void apiFetch('/api/v1/update/activity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(async (response) => {
           if (!response.ok) return;
           const body = await response.json() as { running_version?: string };
           if (updateRunningVersion && body.running_version && body.running_version !== updateRunningVersion) window.location.reload();
         }).catch(() => {});
+        }
         if (activeWorkspace === 'settings' && updateStatus) void refreshAutomaticUpdateStatus();
       }
     };
@@ -1300,7 +1327,7 @@
     const updateProgressTimer = window.setInterval(() => {
       if (applicationStarted && document.visibilityState === 'visible' && activeWorkspace === 'settings' && updateStatus) void refreshAutomaticUpdateStatus();
     }, 2_000);
-    const handleVisibility = () => { if (document.visibilityState === 'visible') { handleFocus(); reportUpdateActivity(); } };
+    const handleVisibility = () => { if (document.visibilityState === 'visible') { markUserActivity(); handleFocus(); reportUpdateActivity(); } };
     const handleGlobalKeydown = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return;
       if (isEditableTarget(event.target)) {
@@ -1334,17 +1361,26 @@
         conversationFiltersOpen = false;
       }
     };
+    window.addEventListener('pointerdown', markUserActivity, { passive: true });
+    window.addEventListener('wheel', markUserActivity, { passive: true });
+    window.addEventListener('keydown', markUserActivity);
     window.addEventListener('keydown', handleGlobalKeydown);
     window.addEventListener('popstate', handlePopstate);
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('chronicle-preferences-error', handlePreferencesError);
+      window.removeEventListener('chronicle-workspaces-changed', handleWorkspaceRegistryChanged);
+      stopWorkspaceSync?.();
+      workspaceRequests.abort();
       searchController?.abort();
       if (githubPollTimer) clearTimeout(githubPollTimer);
       if (executionPollTimer) clearTimeout(executionPollTimer);
       window.clearInterval(updateActivityTimer);
       window.clearInterval(updateProgressTimer);
+      window.removeEventListener('pointerdown', markUserActivity);
+      window.removeEventListener('wheel', markUserActivity);
+      window.removeEventListener('keydown', markUserActivity);
       window.removeEventListener('keydown', handleGlobalKeydown);
       window.removeEventListener('popstate', handlePopstate);
       window.removeEventListener('focus', handleFocus);
@@ -1368,6 +1404,7 @@
       if (readerLocation.query) targetParams.set('read_q', readerLocation.query);
       if (readerLocation.source) targetParams.set('read_source', readerLocation.source);
     }
+    if (currentWorkspace?.id) targetParams.set('workspace', currentWorkspace.id);
     const path = `${routePath(route)}${targetParams.size ? `?${targetParams}` : ''}`;
     if (`${window.location.pathname}${window.location.search}` !== path) {
       if (replace) window.history.replaceState({}, '', path);
@@ -1377,6 +1414,11 @@
   }
 
   function applyBrowserRoute() {
+    const requestedWorkspace = new URLSearchParams(window.location.search).get('workspace');
+    if (applicationStarted && requestedWorkspace && currentWorkspace && requestedWorkspace !== currentWorkspace.id) {
+      void selectWorkspace(requestedWorkspace, true);
+      return;
+    }
     const route = parseRoute(window.location.pathname);
     if (route.page !== 'not-found') {
       const canonicalPath = routePath(route);
@@ -1708,10 +1750,12 @@
     } catch {
       preferencesStorageError = true;
     }
-    await loadWorkspaces();
+    if (!(await loadWorkspaces())) { await Promise.all([loadUpdateStatus(), loadUpdatePreflight()]); return; }
     void loadWorkspaceDiscovery();
+    if (!(await verifyWorkspaceScope())) { await Promise.all([loadUpdateStatus(), loadUpdatePreflight()]); return; }
     await Promise.all([loadInventory(), loadTrashDetection(), loadPlatformCapabilities(), loadPendingOperations(), loadRemoteSetup()]);
     await loadExecutionTasks();
+    beginWorkspaceSync();
     await loadRecoveryItems();
     await loadLocalArchives();
     await loadLocalRestoreRecoveryItems();
@@ -1851,7 +1895,107 @@
   async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (sessionToken) headers.set('Authorization', `Bearer ${sessionToken}`);
-    return window.fetch(input, { ...init, headers });
+    const path = new URL(input instanceof Request ? input.url : String(input), window.location.href).pathname;
+    const scoped = !globalAPI(path);
+    const version = workspaceRequestVersion;
+    const expectedWorkspace = currentWorkspace?.id;
+    if (scoped && !workspaceScopeReady && !workspaceUnavailable && path !== "/api/v1/capabilities") return new Response(JSON.stringify({ code: "workspace_initializing", error: "尚未完成工作区连接验证，请稍后重试" }), { status: 409 });
+    if (scoped && workspaceUnavailable) return new Response(JSON.stringify({ code: 'workspace_unavailable', error: '工作区已不可用，请重新选择' }), { status: 409 });
+    if (scoped && currentWorkspace?.id) headers.set('X-Chronicle-Workspace-ID', currentWorkspace.id);
+    const signal = scoped ? (init.signal ? AbortSignal.any([init.signal, workspaceRequests.signal]) : workspaceRequests.signal) : init.signal;
+    const response = await window.fetch(input, { ...init, headers, signal });
+    if (scoped && response.status === 409 && version === workspaceRequestVersion) {
+      const problem = await response.clone().json().catch(() => ({})) as { code?: string };
+      if (problem.code === 'workspace_unavailable') {
+        workspaceScopeReady = false;
+        workspaceUnavailable = true; report = null; selectedConversation = null;
+        workspaceMessage = '此工作区已移除或不可用，请重新选择工作区。';
+        stopWorkspaceSync?.();
+      }
+    }
+    if (scoped && expectedWorkspace && response.ok && response.headers.get('X-Chronicle-Workspace-ID') !== expectedWorkspace && version === workspaceRequestVersion) {
+      workspaceScopeReady = false; workspaceUnavailable = true; report = null; selectedConversation = null;
+      workspaceMessage = '后台未确认当前工作区，请更新或重启后台后重新连接。';
+      stopWorkspaceSync?.();
+      return new Response(JSON.stringify({ code: 'workspace_protocol_required', error: workspaceMessage }), { status: 409 });
+    }
+    const readJSON = response.json.bind(response);
+    response.json = async () => {
+      const value = await readJSON();
+      if (scoped && version !== workspaceRequestVersion) throw new DOMException('工作区已切换', 'AbortError');
+      return value;
+    };
+    return response;
+  }
+
+  // 不能把新版页面接到忽略作用域标识的旧后台；探测成功之前不读取或提交源数据。
+  async function verifyWorkspaceScope(): Promise<boolean> {
+    workspaceScopeReady = false;
+    if (!currentWorkspace) return true;
+    const id = currentWorkspace.id;
+    const headers = new Headers({ 'X-Chronicle-Workspace-ID': id });
+    if (sessionToken) headers.set('Authorization', `Bearer ${sessionToken}`);
+    try {
+      const response = await window.fetch('/api/v1/view-state', { headers, cache: 'no-store', signal: workspaceRequests.signal });
+      if (response.status === 401) { clearSessionToken(); authRequired = true; return false; }
+      await verifyWorkspaceResponse(response, id);
+      if (currentWorkspace?.id !== id) return false;
+      workspaceScopeReady = true;
+      return true;
+    } catch (error) {
+      if (currentWorkspace?.id === id) {
+        workspaceUnavailable = true; report = null; selectedConversation = null;
+        workspaceMessage = error instanceof Error ? error.message : '无法验证后台工作区，请重新连接。';
+      }
+      return false;
+    }
+  }
+
+  function beginWorkspaceSync() {
+    stopWorkspaceSync?.();
+    lastViewState = null;
+    activeWrite = null;
+    workspaceRecoveryRequired = false;
+    if (!currentWorkspace) return;
+    const workspace = currentWorkspace.id;
+    stopWorkspaceSync = watchWorkspace({ workspace, token: () => sessionToken, request: apiFetch,
+      onStatus: (status) => {
+        if (currentWorkspace?.id !== workspace) return;
+        viewSyncMessage = status === 'connected' ? '' : status === 'unauthorized' ? '登录已失效，请重新登录。' : '实时同步正在重连，期间会定期核对。';
+        if (status === 'unauthorized') { clearSessionToken(); authRequired = true; stopWorkspaceSync?.(); }
+      },
+      onState: async (state) => {
+        if (currentWorkspace?.id !== workspace) return;
+        if (lastViewState?.server_epoch === state.server_epoch && state.revision < lastViewState.revision) return;
+        const previous = lastViewState;
+        const changed = Boolean(previous && (previous.server_epoch !== state.server_epoch || previous.write_generation !== state.write_generation));
+        if (previous && previous.server_epoch !== state.server_epoch) {
+          workspaceRequests.abort(); workspaceRequests = new AbortController(); workspaceRequestVersion += 1;
+          executionTasksRequestToken += 1; executionPolling = false;
+          if (executionPollTimer) clearTimeout(executionPollTimer);
+          if (previous.running_version && state.running_version && previous.running_version !== state.running_version) { window.location.reload(); return; }
+        }
+        activeWrite = state.active_operation;
+        workspaceRecoveryRequired = state.recovery_required;
+        lastViewState = state;
+        if (changed || state.active_operation && state.active_operation.id !== previous?.active_operation?.id) { invalidateOperationPreview(); invalidateBatchOperationPreview(); cancelExecutionConfirmation(); }
+        await loadExecutionTasks();
+        if (currentWorkspace?.id !== workspace) return;
+        if (!activeWrite && (changed || previous?.active_operation || !previous)) {
+          const root = currentWorkspace.root;
+          const response = await apiFetch('/api/v1/inventory?offset=0&limit=1');
+          if (response.ok) {
+            const updated = await response.json() as InventoryReport;
+            if (currentWorkspace?.id === workspace && updated.root === root) {
+              report = { ...updated, conversations: report?.conversations || [] };
+              await loadConversations(true, true);
+              if (activeWorkspace === 'pending') void loadPendingConversations();
+            }
+          }
+          void loadRecoveryItems();
+        }
+      }
+    });
   }
 
   function indexCoverageLabels(nodes: IndexContentNode[], selected: Set<string>, group = ''): string[] {
@@ -1952,13 +2096,16 @@
     }
   }
 
-  async function loadWorkspaces() {
+  async function loadWorkspaces(preserveMessage = false) {
     try {
       const response = await apiFetch('/api/v1/workspaces');
       if (!response.ok) throw new Error(`读取工作区失败（HTTP ${response.status}）`);
       const body = (await response.json()) as WorkspaceResponse;
       workspaces = body.workspaces ?? [];
-      const next = body.current?.root ? body.current : workspaces.find((item) => item.id === body.current_id) ?? null;
+      workspaceDefaultID = body.current_id ?? "";
+      const requested = new URLSearchParams(window.location.search).get('workspace');
+      const next = requested ? workspaces.find(item => item.id === requested) ?? null : body.current?.root ? body.current : workspaces.find((item) => item.id === body.current_id) ?? null;
+      if (requested && !next) { stopWorkspaceSync?.(); workspaceScopeReady = false; workspaceUnavailable = true; currentWorkspace = null; selectedConversation = null; report = null; throw new Error('此工作区已移除或不可用，请重新选择工作区。'); }
       if (currentWorkspace?.root !== next?.root) {
         resetSearchResults();
         sourcePolicy = 'readonly';
@@ -1968,9 +2115,13 @@
       workspacePersisted = body.persisted === true;
       workspaceRegistryPath = body.registry_path ?? '';
       workspaceServiceAddress = window.location.origin;
-      workspaceMessage = '';
+      if (!preserveMessage) workspaceMessage = '';
+      workspaceUnavailable = false;
+      if (next) window.history.replaceState(window.history.state, '', workspaceURL(window.location.href, next.id));
+      return true;
     } catch (error) {
       workspaceMessage = error instanceof Error ? error.message : '无法读取工作区';
+      return false;
     }
   }
 
@@ -2148,6 +2299,7 @@
   }
 
   async function loadUpdateStatus() {
+    if (!updateStatus) updateStatusLoaded = false;
     try {
       const response = await apiFetch('/api/v1/update/status');
       if (!response.ok) throw new Error(`读取更新状态失败（HTTP ${response.status}）`);
@@ -2171,15 +2323,8 @@
     } catch (error) {
       updateStatus = null;
       updateMessage = error instanceof Error ? error.message : '无法读取更新状态';
-    }
+    } finally { updateStatusLoaded = true; }
   }
-
-  const automaticUpdateLabels: Record<string, string> = {
-    available: '发现新版本，等待下载', waiting_install: '已下载，等待确认安装', download_paused: '下载已暂停', download_queued: '等待后台下载', disabled: '手动更新', idle: '等待检查', checking: '正在检查', downloading: '正在下载',
-    waiting_idle: '已准备好，空闲时更新', activating: '正在安装', restart_pending: '等待空闲重启', up_to_date: '暂无可用更新',
-    failed: '暂未完成，稍后重试', blocked_version: '已跳过不可用版本',
-    paused: '发布方已暂停在线更新',
-  };
 
   async function refreshAutomaticUpdateStatus() {
     if (updateStatusPolling) return;
@@ -2187,7 +2332,7 @@
     try {
       const response = await apiFetch('/api/v1/update/status');
       const body = await response.json() as { status?: UpdateStatus };
-      if (response.ok && body.status && updateStatus) updateStatus = { ...updateStatus, state: body.status.state, automatic: body.status.automatic, last_cleanup: body.status.last_cleanup, download: body.status.download, last_diagnostic: body.status.last_diagnostic };
+      if (response.ok && body.status && updateStatus) updateStatus = { ...updateStatus, state: body.status.state, automatic: body.status.automatic, pending_plan_ids: body.status.pending_plan_ids, recovery_required: body.status.recovery_required, recovery_message: body.status.recovery_message, last_cleanup: body.status.last_cleanup, download: body.status.download, last_diagnostic: body.status.last_diagnostic };
     } catch { /* 状态轮询失败时保留已显示的设置。 */ }
     finally { updateStatusPolling = false; }
   }
@@ -2289,15 +2434,17 @@
     updateLoading = true;
     updateAction = 'check';
     updateMessage = '';
+    updateCheckError = '';
     try {
       const response = await apiFetch('/api/v1/update/check');
       const body = (await response.json()) as { check?: OnlineCheck; available?: boolean; error?: string };
       if (!response.ok || !body.check) throw new Error(body.error || `在线版本检查失败（HTTP ${response.status}）`);
       onlineUpdate = body.check;
-      updateMessage = body.check.updates_paused ? `发布方已暂停在线更新${body.check.pause_reason ? `：${body.check.pause_reason}` : '。'}` : body.check.available && body.check.release ? `发现 ${body.check.release.version} 可用更新，请下载并预检。` : '当前已没有更高版本。';
+      updateMessage = '';
     } catch (error) {
       onlineUpdate = null;
-      updateMessage = error instanceof Error ? error.message : '在线版本检查失败';
+      updateCheckError = error instanceof Error ? error.message : '在线版本检查失败';
+      updateMessage = updateCheckError;
     } finally {
       updateLoading = false;
       updateAction = '';
@@ -2611,15 +2758,29 @@
     copyMessage = '已恢复落盘计划。请再次确认摘要后制作副本。';
   }
 
+  async function openActiveOperation() {
+    const id = activeWrite?.workspace_id;
+    if (id && id !== currentWorkspace?.id) await selectWorkspace(id);
+    selectWorkspaceView('pending');
+  }
+
   async function selectWorkspace(id: string, refresh = false) {
     if (!id || (!refresh && id === currentWorkspace?.id)) return;
     workspaceLoading = true;
     workspaceMessage = '';
     try {
-      const response = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(id)}/select`, { method: 'POST' });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(body.error || `切换工作区失败（HTTP ${response.status}）`);
-      await loadWorkspaces();
+      if (!workspaces.some(item => item.id === id)) throw new Error('工作区已不可用，请重新选择');
+      stopWorkspaceSync?.();
+      workspaceRequests.abort();
+      workspaceRequests = new AbortController();
+      workspaceScopeReady = false;
+      workspaceRequestVersion += 1;
+      removedConversationMessage = '';
+      window.history.replaceState(window.history.state, '', workspaceURL(window.location.href, id));
+      if (!(await loadWorkspaces()) || !(await verifyWorkspaceScope())) return;
+      report = null;
+      selectedConversation = null;
+      inventoryReady = false;
       await loadWorkspaceDiscovery();
       cancelExecutionConfirmation();
       destinationOpen = false;
@@ -2661,6 +2822,8 @@
       await loadPendingOperations();
       await loadRemoteCapabilities();
       await loadExecutionTasks();
+      beginWorkspaceSync();
+      applyBrowserRoute();
     } catch (error) {
       workspaceMessage = error instanceof Error ? error.message : '无法切换工作区';
     } finally {
@@ -2700,6 +2863,11 @@
     workspaceLoading = true;
     workspaceMessage = '';
     try {
+      // 当前页与新页面默认值已分离；移除旧默认项前，明确采用本页正在查看的另一个源作为新默认。
+      if (id === workspaceDefaultID && currentWorkspace && currentWorkspace.id !== id) {
+        const selected = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(currentWorkspace.id)}/select`, { method: 'POST' });
+        if (!selected.ok) throw new Error('无法更新新页面默认工作区，请稍后重试');
+      }
       const response = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(id)}/remove`, { method: 'DELETE' });
       const body = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(body.error || `移除工作区失败（HTTP ${response.status}）`);
@@ -2963,6 +3131,7 @@
   }
 
   async function loadInventory(preserveOperationMessage = false, autoRefresh = true) {
+    const version = workspaceRequestVersion;
     loading = true;
     errorMessage = '';
     try {
@@ -2999,13 +3168,14 @@
       listScrollTop = 0;
       await loadConversations(true);
       void loadLatestBatchReview();
+      if (version !== workspaceRequestVersion) return;
       inventoryReady = true;
       if (activeWorkspace === 'pending') void loadPendingConversations();
       if (search.trim() && !searchExecutedQuery) void runSearch(false);
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : '无法连接本地 daemon';
+      if (version === workspaceRequestVersion) errorMessage = error instanceof Error ? error.message : '无法连接本地 daemon';
     } finally {
-      loading = false;
+      if (version === workspaceRequestVersion) loading = false;
     }
   }
 
@@ -3571,7 +3741,7 @@
       selectedConversationIDs = new Set();
       selectionStorageError = true;
     }
-    const completed = completedRemovalIDs(root, executionTasks);
+    const completed = selectionRemovalIDs(root, executionTasks, conversationSnapshotAt || report?.generated_at, report?.root === root ? report.conversations.map(item => item.id) : []);
     if (Array.from(selectedConversationIDs).some(id => completed.has(id))) {
       selectedConversationIDs = new Set(Array.from(selectedConversationIDs).filter(id => !completed.has(id)));
       saveConversationSelection();
@@ -3647,13 +3817,13 @@
       latestBatchReview = null;
       return;
     }
-    const completed = completedRemovalIDs(selectionRoot, executionTasks);
+    const completed = selectionRemovalIDs(selectionRoot, executionTasks, conversationSnapshotAt || report?.generated_at, report?.root === selectionRoot ? report.conversations.map(item => item.id) : []);
     const items = latestBatchReview.preview.items.filter(item => !completed.has(item.conversation_id));
     latestBatchReview = items.length ? { ...latestBatchReview, preview: { ...latestBatchReview.preview, items } } : null;
   }
 
   function reconcileExecutionSelection() {
-    const completed = completedRemovalIDs(selectionRoot, executionTasks);
+    const completed = selectionRemovalIDs(selectionRoot, executionTasks, conversationSnapshotAt || report?.generated_at, report?.root === selectionRoot ? report.conversations.map(item => item.id) : []);
     const remaining = new Set(Array.from(selectedConversationIDs).filter(id => !completed.has(id)));
     if (remaining.size !== selectedConversationIDs.size) {
       selectedConversationIDs = remaining;
@@ -3663,6 +3833,7 @@
     if (batchOperationPreview?.items.some(item => completed.has(item.conversation_id))) invalidateBatchOperationPreview();
     const removed = completedRemovalIDs(selectionRoot, executionTasks, conversationSnapshotAt || report?.generated_at);
     if (selectedConversation && removed.has(selectedConversation.id)) {
+      removedConversationMessage = '此会话已在其他页面移除。';
       selectedConversation = null;
       impactPreview = null;
       reviewPanelOpen = false;
@@ -4343,11 +4514,13 @@
   }
 
   async function submitExecutionConfirmation(codes: { code: string; additionalCode: string }) {
-    if (executionBusy || !executionChallenge) return;
+    if (executionBusy || activeWrite || !executionChallenge) return;
     const sourceRoot = currentWorkspace?.root;
     const previewID = executionPreviewID;
     executionBusy = true;
     executionMessage = '';
+    const expectedTaskID = executionChallenge.task_id;
+    if (expectedTaskID) { try { sessionStorage.setItem(`chronicle-execution:${currentWorkspace?.id}`, expectedTaskID); } catch { /* 任务仍可由后台列表查询。 */ } }
     try {
       const response = await apiFetch('/api/v1/operations/executions', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -4389,6 +4562,16 @@
       if (requestToken !== executionTasksRequestToken || sourceRoot !== currentWorkspace?.root) return;
       if (!response.ok) throw new Error(body.error || '读取执行任务失败');
       if (body.errors?.length) executionMessage = body.errors.join('；');
+      try {
+        const key = `chronicle-execution:${currentWorkspace?.id}`;
+        const remembered = sessionStorage.getItem(key);
+        if (remembered) {
+          const found = body.items?.find(task => task.id === remembered);
+          if (found) submittedExecutionID = remembered;
+          else executionMessage = '上次提交未查到执行记录，请保留选择并重新预览。';
+          if (!found || found.state !== 'running') sessionStorage.removeItem(key);
+        }
+      } catch { /* 存储受限不影响后台任务查询。 */ }
       const previousTask = executionTask;
       executionTasks = body.items || [];
       executionTask = executionTasks.find(task => task.state === 'running') || executionTasks[0] || null;
@@ -4681,7 +4864,21 @@
     </nav>
   </header>
 
-  {#if routeNotFoundPath}
+  {#if activeWrite || workspaceRecoveryRequired || viewSyncMessage || removedConversationMessage || workspaceUnavailable}
+    <aside class="workspace-sync-status" aria-label="工作区同步状态" role="status">
+      {#if workspaceUnavailable}<span>{workspaceMessage || '工作区已不可用，请重新选择。'}</span>
+      {:else if activeWrite}<span>正在处理会话，完成后请重新预览。</span><button type="button" class="library-text-button" on:click={openActiveOperation}>查看任务</button>
+      {:else if workspaceRecoveryRequired}<span>此工作区有待复核的操作，请先查看恢复记录。</span><button type="button" class="library-text-button" on:click={() => { pendingTab = 'recovery'; selectWorkspaceView('pending'); }}>查看恢复记录</button>
+      {:else}<span>{removedConversationMessage || viewSyncMessage}</span>{/if}
+      {#if removedConversationMessage && !activeWrite}<button type="button" class="library-text-button" on:click={() => removedConversationMessage = ''}>关闭提示</button>{/if}
+    </aside>
+  {/if}
+
+  {#if workspaceUnavailable && activeWorkspace !== 'settings'}
+    <main class="workspace-view route-not-found"><div><h2>工作区不可用</h2><p>{workspaceMessage}</p><button type="button" class="secondary-button" on:click={() => window.location.reload()}>重新连接</button><button type="button" class="secondary-button" on:click={() => navigateToRoute({ page: 'settings', category: 'workspaces' })}>选择工作区</button></div></main>
+  {:else if !workspaceScopeReady && activeWorkspace !== 'settings'}
+    <main class="workspace-view route-not-found" role="status"><div><h2>{currentWorkspace || workspacePersisted === null ? '正在连接工作区…' : '请选择工作区'}</h2>{#if !currentWorkspace && workspacePersisted !== null}<button type="button" class="secondary-button" on:click={() => navigateToRoute({ page: 'settings', category: 'workspaces' })}>选择工作区</button>{/if}</div></main>
+  {:else if routeNotFoundPath}
     <main class="workspace-view route-not-found" role="alert">
       <div><span class="eyebrow">页面不存在</span><h2>无法识别这个地址</h2><p title={routeNotFoundPath}>{routeNotFoundPath}</p><button type="button" class="secondary-button" on:click={() => selectWorkspaceView('home')}>返回工作台</button></div>
     </main>
@@ -4962,7 +5159,7 @@
       {#if visibleIDs.includes('searchIndex')}
         <SettingsPanel id="searchIndex">
           {#key currentWorkspace?.id}
-            <SearchIndexSettings request={apiFetch} />
+            {#if workspaceScopeReady}<SearchIndexSettings request={apiFetch} />{:else}<p role="status">{workspaceMessage || '正在连接当前工作区…'}</p>{/if}
           {/key}
         </SettingsPanel>
       {/if}
@@ -5341,14 +5538,118 @@
 
         </SettingsPanel>
       {/if}
+      {#if visibleIDs.includes('updates')}
+        <SettingsPanel id="updates" helpText="自动更新会在后台下载并校验安装包；关闭网页且任务空闲 5 分钟后安装。关闭网页不会中断下载，退出应用会停止下载。安装失败会尝试恢复旧版本及更新前的数据与设置。更新成功后默认保留旧版本 24 小时，之后自动清理本应用管理的旧包；不删除外部安装包和原始对话。">
+          <div class="update-settings" aria-busy={updateLoading}>
+            {#if updateStatus && updateOverview}
+              <div class="update-overview" class:update-overview-warning={updateOverview.tone === 'warning'}>
+                <div class="update-overview-icon" class:update-overview-success={updateOverview.tone === 'success'} aria-hidden="true">
+                  {#if updateOverview.busy}<LoaderCircle class="spinning" size={25} />{:else if updateOverview.tone === 'warning'}<TriangleAlert size={25} />{:else if updateOverview.tone === 'success'}<Check size={25} />{:else}<RefreshCw size={25} />{/if}
+                </div>
+                <div class="update-overview-copy">
+                  <h5 role="status">{updateOverview.title}</h5>
+                  <p>Codex Chronicle <code>{updateRunningVersion || updateStatus.state.active_version || '版本未知'}</code>{#if updateTargetVersion && updateTargetVersion !== (updateRunningVersion || updateStatus.state.active_version)}<span class="update-target-version"> → {updateTargetVersion}</span>{/if}</p>
+                  <p class="update-description">{updateOverview.description}</p>
+                </div>
+                <div class="update-main-actions">
+                  {#if ['activating', 'restart_pending'].includes(updateStatus.automatic?.phase || '')}
+                    <button type="button" class="update-primary" disabled>正在完成更新…</button>
+                  {:else if updateRestartRequired && updateRestartAvailable}
+                    <button type="button" class="update-primary" on:click={restartUpdate} disabled={updateLoading}>立即重启</button>
+                  {:else if updatePlan || (preparedUpdateID() && updateStatus.automatic?.target_version)}
+                    <button type="button" class="update-primary" on:click={() => activateUpdate(updateRestartAvailable, updatePlan || { id: preparedUpdateID(), version: updateStatus?.automatic?.target_version || '' })} disabled={updateLoading || updatePreflight?.blocked || updateStatus.recovery_required}>{updateRestartAvailable ? '更新并重启' : '确认安装'}</button>
+                    {#if updatePlan && updateRestartAvailable}<button type="button" class="update-text-button" on:click={() => activateUpdate(false)} disabled={updateLoading || updatePreflight?.blocked || updateStatus.recovery_required}>稍后重启</button>{/if}
+                  {:else if updateStatus.automatic?.download_paused}
+                    <button type="button" class="update-primary" on:click={() => controlUpdateDownload('resume')} disabled={updateLoading}>继续下载</button>
+                  {:else if updateStatus.download || updateStatus.automatic?.manual_download || updateStatus.automatic?.phase === 'download_queued'}
+                    <button type="button" class="secondary-button" on:click={() => controlUpdateDownload('pause')} disabled={updateLoading}>暂停下载</button>
+                  {:else if updateStatus.automatic?.phase === 'failed'}
+                    <button type="button" class="update-primary" on:click={() => controlUpdateDownload('retry')} disabled={updateLoading}>重试下载</button>
+                  {:else if onlineUpdate?.available && onlineUpdate.release}
+                    <button type="button" class="update-primary" on:click={prepareOnlineUpdate} disabled={updateLoading || !!updateStatus.automatic?.plan_id || !!updateStatus.automatic?.manual_plan_id}><Download size={15} aria-hidden="true" />下载更新</button>
+                  {:else if updateStatus.automatic?.phase === 'available'}
+                    <button type="button" class="update-primary" on:click={() => controlUpdateDownload('download')} disabled={updateLoading}>下载更新</button>
+                  {:else if updateStatus.online_configured}
+                    <button type="button" class="update-primary" on:click={checkOnlineUpdate} disabled={updateLoading || updateOverview.busy}><RefreshCw size={15} class={updateAction === 'check' ? 'spinning' : undefined} aria-hidden="true" />{updateAction === 'check' ? '检查中…' : updateCheckError ? '重试检查' : '检查更新'}</button>
+                  {/if}
+                  {#if updateOverview.tone === 'warning'}<button type="button" class="update-text-button" on:click={() => updateTechnicalOpen = true}>查看详情</button>{/if}
+                </div>
+                {#if updateStatus.download}
+                  <div class="update-download-progress">
+                    <div><span>{updateStatus.automatic?.download_paused ? '下载已暂停' : updateStatus.download.resumed ? '正在续传' : '正在下载'}{updateProgressPercent === null ? '' : ` · ${updateProgressPercent}%`}</span><span>{formatBytes(updateStatus.download.received_bytes)}{updateStatus.download.total_bytes > 0 ? ` / ${formatBytes(updateStatus.download.total_bytes)}` : ''}</span></div>
+                    {#if updateStatus.download.total_bytes > 0}<progress max={updateStatus.download.total_bytes} value={Math.max(0, Math.min(updateStatus.download.received_bytes, updateStatus.download.total_bytes))} aria-label="更新包下载进度"></progress>{:else}<progress aria-label="更新包下载进度"></progress>{/if}
+                  </div>
+                {/if}
+                {#if updateCheckedAt}<small class="update-last-checked">上次检查：{formatTime(updateCheckedAt)}</small>{/if}
+              </div>
+              {#if updateStatus.recovery_required}<div class="update-warning" role="alert">{updateStatus.recovery_message || '检测到未完成的更新，请先查看诊断信息。'}</div>
+              {:else if updatePreflight?.blocked}<div class="update-warning" role="alert">更新检查未通过。展开“技术信息”可查看原因，当前版本仍可使用。</div>{/if}
+              {#if !updateStatus.signature_required}<div class="update-warning" role="alert">当前未强制验证更新包签名，请仅使用可信的安装包。</div>{/if}
+              {#if updateMessage}<div class="update-message" role="status">{updateMessage}</div>{/if}
+              <div class="update-preferences">
+                {#if updateAutomaticAvailable && updateStatus.online_configured}
+                  <div class="update-setting-row">
+                    <div class="update-setting-copy"><label for="update-mode">更新方式</label><p>{updateModeDescriptions[currentUpdateMode()]}</p></div>
+                    <div class="update-setting-control"><select id="update-mode" value={currentUpdateMode()} on:change={(event) => setUpdateMode(event.currentTarget)} disabled={updateLoading}><option value="automatic">自动更新（推荐）</option><option value="download">自动下载，手动安装</option><option value="notify">仅提醒</option><option value="manual">手动更新</option></select>
+                      {#if !updateStatus.download && !updateStatus.automatic?.download_paused && ['automatic', 'download'].includes(currentUpdateMode())}<button type="button" class="update-text-button" on:click={() => controlUpdateDownload('pause')} disabled={updateLoading}>暂停自动下载</button>{/if}
+                    </div>
+                  </div>
+                {/if}
+                {#if updateStatus.online_configured}
+                  <details class="update-disclosure" data-update-section="proxy">
+                    <summary><span class="update-setting-copy"><span>下载代理</span><small>{updateProxyURL ? `已启用 · ${updateProxyURL.replace(/^\w+:\/\//, '')}` : '未启用，使用直接连接'}</small></span><ChevronRight size={16} aria-hidden="true" /></summary>
+                    <div class="update-disclosure-content">
+                      <div class="update-proxy-inputs"><label>协议<select id="update-proxy-scheme" bind:value={updateProxyScheme} disabled={updateLoading}><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks5h">SOCKS5h</option></select></label><label for="update-proxy-address">代理地址<input id="update-proxy-address" bind:value={updateProxyAddress} autocomplete="off" spellcheck="false" placeholder="127.0.0.1:7890" disabled={updateLoading} /></label></div>
+                      <div class="update-form-footer"><small>仅用于更新检查和下载。清空地址并保存可关闭代理。</small><button type="button" class="secondary-button" on:click={saveUpdateProxy} disabled={updateLoading}>{updateAction === 'proxy' ? '保存中…' : '保存代理'}</button></div>
+                    </div>
+                  </details>
+                {/if}
+                <details class="update-disclosure" data-update-section="recovery">
+                  <summary><span class="update-setting-copy"><span>旧版本与恢复</span><small>{updateStatus.state.previous_version ? `可回退到 ${updateStatus.state.previous_version}` : '自动清理历史安装包'}</small></span><span class="update-row-value">{updateCleanupOptions.find(option => option.minutes === (updateStatus?.state.cleanup_retention_minutes || 1440))?.label.replace('（默认）', '').replace('（测试）', '') || `${updateStatus.state.cleanup_retention_minutes} 分钟`}<ChevronRight size={16} aria-hidden="true" /></span></summary>
+                  <div class="update-disclosure-content">
+                    <div class="update-setting-row update-setting-row-inner"><div class="update-setting-copy"><label for="update-cleanup-retention">旧版本保留时长</label><p>从新版本首次成功启动起计算，清理后无法一键回退。</p></div><select id="update-cleanup-retention" bind:value={updateCleanupMinutes} disabled={updateLoading}>{#if !updateCleanupOptions.some(option => option.minutes === updateCleanupMinutes)}<option value={updateCleanupMinutes}>{updateCleanupMinutes} 分钟（自定义）</option>{/if}{#each updateCleanupOptions as option}<option value={option.minutes}>{option.label}</option>{/each}</select></div>
+                    {#if updateCleanupMinutes < 60}<p class="update-detail-warning">测试用短时长，会提前结束回退期。</p>{/if}
+                    <div class="update-form-footer"><small>{updateStatus.state.cleanup_after ? `当前保留至 ${formatTime(updateStatus.state.cleanup_after)}` : '不长期保留历史安装包。'}</small><button type="button" class="secondary-button" data-update-action="save-retention" on:click={saveUpdateCleanupRetention} disabled={updateLoading || updateStatus.recovery_required || updateCleanupMinutes === (updateStatus.state.cleanup_retention_minutes || 1440)}>{updateAction === 'cleanup' ? '保存中…' : '保存保留时长'}</button></div>
+                    {#if updateStatus.state.previous_version}<div class="update-form-footer update-rollback-row"><div class="update-setting-copy"><span>恢复旧版本</span><p>将回退到 {updateStatus.state.previous_version}，执行前需要确认。</p></div><button type="button" class="update-rollback" on:click={rollbackUpdate} disabled={updateLoading}>回退版本…</button></div>{/if}
+                    {#if updateStatus.last_cleanup}<small class="update-detail-note">上次清理释放 {formatBytes(updateStatus.last_cleanup.freed_bytes)} · {formatTime(updateStatus.last_cleanup.completed_at)}</small>{/if}
+                    {#if updateStatus.last_cleanup?.warnings?.length}<p class="update-detail-warning">{updateStatus.last_cleanup.warnings.join('；')}</p>{/if}
+                  </div>
+                </details>
+                <details class="update-disclosure" data-update-section="offline">
+                  <summary><span class="update-setting-copy"><span>离线安装</span><small>使用已下载到本机的安装包</small></span><ChevronRight size={16} aria-hidden="true" /></summary>
+                  <div class="update-disclosure-content"><label class="update-field" for="update-offline-path">安装包路径<input id="update-offline-path" bind:value={updateBundleRoot} placeholder="安装包目录或 ZIP/TAR 文件的绝对路径" disabled={updateLoading} /></label><div class="update-form-footer"><small>先检查安装包，确认后才会安装。</small><button type="button" class="secondary-button" on:click={prepareUpdate} disabled={updateLoading || !updateBundleRoot.trim()}>{updateAction === 'offline' ? '检查中…' : '检查安装包'}</button></div>{#if updatePlan}<small class="update-detail-note">已检查 {updatePlan.version} · {updatePlan.file_count} 个文件 · {formatBytes(updatePlan.total_bytes)}，可在上方确认安装。</small>{/if}</div>
+                </details>
+                <details class="update-disclosure" data-update-section="technical" bind:open={updateTechnicalOpen}>
+                  <summary><span class="update-setting-copy"><span>技术信息</span><small>更新来源、安全检查与故障详情</small></span><ChevronRight size={16} aria-hidden="true" /></summary>
+                  <div class="update-disclosure-content"><dl class="update-technical-info"><div><dt>运行版本</dt><dd>{updateRunningVersion || updateStatus.state.active_version || '未知'}</dd></div><div><dt>更新包签名</dt><dd>{updateStatus.signature_required ? `已强制验证 · ${updateStatus.trusted_key_count} 个可信密钥` : '未强制验证'}</dd></div><div><dt>更新前检查</dt><dd>{updatePreflight ? updatePreflight.blocked ? '未通过' : '通过' : '尚未取得结果'}</dd></div><div><dt>更新来源</dt><dd>{updateStatus.online_feed_url || '未配置在线来源'}</dd></div>{#if onlineUpdate?.release}<div><dt>可用安装包</dt><dd>{onlineUpdate.release.os} / {onlineUpdate.release.arch} · {formatBytes(onlineUpdate.release.size_bytes)}</dd></div>{/if}</dl>
+                    {#if updateCheckError || updateStatus.automatic?.last_error || updateStatus.state.last_error}<p class="update-detail-warning">{updateCheckError || updateStatus.automatic?.last_error || updateStatus.state.last_error}</p>{/if}
+                    {#if onlineUpdate?.pause_reason}<p class="update-detail-note">{onlineUpdate.pause_reason}</p>{/if}
+                    {#if updatePreflight?.blocked}<p class="update-detail-warning">{updatePreflight.migration?.status || (updatePreflight.adapter?.errors || []).join('；') || '请先检查数据库或数据格式兼容性。'}</p>{/if}
+                    {#if updateStatus.last_diagnostic}<small class="update-detail-note">最近故障编号：{updateStatus.last_diagnostic.id} · {updateStatus.last_diagnostic.code || updateStatus.last_diagnostic.stage}</small>{/if}
+                  </div>
+                </details>
+              </div>
+            {:else if !updateStatusLoaded}
+              <div class="update-empty" role="status"><LoaderCircle class="spinning" size={20} /><span>正在读取更新状态…</span></div>
+            {:else}
+              <div class="update-empty"><TriangleAlert size={20} /><span>{updateMessage || '当前服务无法读取更新配置。'}</span><button type="button" class="secondary-button" on:click={loadUpdateStatus}>重新读取</button></div>
+            {/if}
+            <div class="update-diagnostics-footer"><div class="update-setting-copy"><span>遇到更新问题？</span><p>生成脱敏的更新记录，方便开发者排查。</p></div><button type="button" class="secondary-button" on:click={exportUpdateDiagnostics} disabled={updateDiagnosticsExporting}>{updateDiagnosticsExporting ? '生成中…' : '导出诊断'}</button></div>
+            {#if updateDiagnosticsMessage}<p class="update-detail-note" role="status">{updateDiagnosticsMessage}</p>{/if}
+          </div>
+        </SettingsPanel>
+      {/if}
       {#if visibleIDs.includes('adapter')}
         <SettingsPanel id="adapter" helpText={compatibilityHelp}>
-          <CompatibilitySettings root={currentWorkspace?.root || report?.root || ''} request={apiFetch} bind:helpText={compatibilityHelp} on:policychange={event => applySourcePolicy(event.detail.root, event.detail.policy)} />
+          {#if workspaceScopeReady}<CompatibilitySettings root={currentWorkspace?.root || report?.root || ''} request={apiFetch} bind:helpText={compatibilityHelp} on:policychange={event => applySourcePolicy(event.detail.root, event.detail.policy)} />{:else}<p role="status">{workspaceMessage || '正在连接当前工作区…'}</p>{/if}
         </SettingsPanel>
       {/if}
       {#if visibleIDs.includes('platform')}
         <SettingsPanel id="platform">
       <div class="platform-capabilities-panel">
+        <details class="system-environment-details">
+          <summary><span>{platformCapabilities ? `${({ darwin: 'macOS', windows: 'Windows', linux: 'Linux' } as Record<string, string>)[platformCapabilities.os] || platformCapabilities.os} · ${platformCapabilities.architecture}` : '运行环境检测'}<small>查看功能支持与限制</small></span><ChevronRight size={16} aria-hidden="true" /></summary>
+          <div class="system-environment-content">
         <div class="recovery-heading"><div class="section-label">平台能力边界</div><button class="recovery-refresh" on:click={loadPlatformCapabilities} disabled={platformCapabilitiesLoading}>{platformCapabilitiesLoading ? '读取中…' : '重新读取'}</button></div>
         {#if platformCapabilities}
           <div class="stat-line"><span>运行时</span><strong>{platformCapabilities.os} / {platformCapabilities.architecture}</strong></div>
@@ -5367,77 +5668,10 @@
         {:else}
           <div class="github-note">{platformCapabilitiesMessage || '平台能力尚未读取'}</div>
         {/if}
+          </div>
+        </details>
       </div>
 
-        </SettingsPanel>
-      {/if}
-      {#if visibleIDs.includes('updates')}
-        <SettingsPanel id="updates" helpText="自动更新会后台检查、下载和验签，网页不可见且任务空闲 5 分钟后安装；仅下载与仅提醒模式需要你确认安装。暂停会保留续传片段，已进入安装的事务会安全完成。关闭网页不停止后台，退出后台会停止下载。启动失败会恢复旧版本和启动前的项目数据库与设置。确认成功后默认保留 24 小时，可调整保留时长，之后清理本应用下载的安装包、预检副本和旧版本，截止时间跨重启保留；文件占用时重试，关闭自动更新不影响清理。保留当前程序、系统入口和待处理更新，不删除外部离线包，也不改动原始对话。观察期后不再提供旧版本一键回退。">
-      {#if updateStatus}
-      <div class="update-panel">
-        {#if updateAutomaticAvailable && updateStatus.online_configured}
-          <div class="update-status-line"><label for="update-mode">更新方式</label><select id="update-mode" class="update-mode-select" value={currentUpdateMode()} on:change={(event) => setUpdateMode(event.currentTarget)} disabled={updateLoading}><option value="automatic">自动更新（推荐）</option><option value="download">自动下载，手动安装</option><option value="notify">仅提醒</option><option value="manual">手动更新</option></select></div>
-          <small class="copy-note">{updateModeDescriptions[currentUpdateMode()]}</small>
-          <div class="update-actions">
-            {#if updateStatus.automatic?.download_paused}<button class="secondary-button" on:click={() => controlUpdateDownload('resume')} disabled={updateLoading}>继续下载</button>
-            {:else if updateStatus.download || ['automatic', 'download'].includes(currentUpdateMode())}<button class="secondary-button" on:click={() => controlUpdateDownload('pause')} disabled={updateLoading}>{updateStatus.download ? '暂停下载' : '暂停自动下载'}</button>{/if}
-            {#if updateStatus.automatic?.phase === 'failed' && !updateStatus.download && !updateStatus.automatic.download_paused}<button class="secondary-button" on:click={() => controlUpdateDownload('retry')} disabled={updateLoading}>重试下载</button>{/if}
-            {#if updateStatus.automatic?.phase === 'available' && !onlineUpdate?.available}<button class="copy-confirm" on:click={() => controlUpdateDownload('download')} disabled={updateLoading}>下载更新</button>{/if}
-          </div>
-          {#if !updateStatus.download}<small class="copy-note">{automaticUpdateLabels[updateStatus.automatic?.phase || 'idle'] || '等待检查'}{updateStatus.automatic?.target_version ? ` · ${updateStatus.automatic.target_version}` : ''}</small>{/if}
-          {#if preparedUpdateID() && updateStatus.automatic?.target_version && !updatePlan}<button class="copy-confirm" disabled={updateLoading || updatePreflight?.blocked} on:click={() => activateUpdate(true, { id: preparedUpdateID(), version: updateStatus?.automatic?.target_version || '' })}>更新并重启</button>{/if}
-          {#if updateStatus.automatic?.last_error}<HelpBubble id="automatic-update-error" label="自动更新详情" text={updateStatus.automatic.last_error} />{/if}
-        {/if}
-        <div class="update-status-line"><span>正在运行</span><strong>{updateRunningVersion || updateStatus.state.active_version || '未激活'}</strong></div>
-        {#if updateStatus.state.last_status === 'startup_rolled_back'}<div class="update-warning">更新未完成，已恢复旧版本。<HelpBubble id="update-startup-rollback" label="更新恢复详情" text={updateStatus.state.last_error || '新版本未通过实际启动检查，已恢复项目数据库与设置。此版本不会被自动重复安装。'} /></div>{/if}
-        {#if updateStatus.state.last_status === 'update_postponed'}<div class="update-warning">更新已暂缓，继续使用旧版本。<HelpBubble id="update-postponed" label="更新暂缓详情" text={updateStatus.state.last_error || '待网络或磁盘条件恢复后可重新更新。'} /></div>{/if}
-        {#if updateStatus.download}<div class="update-status-line"><span>{updateStatus.download.resumed ? '正在续传' : '正在下载'}</span><span>{formatBytes(updateStatus.download.received_bytes)} / {formatBytes(updateStatus.download.total_bytes)}</span></div><progress max={updateStatus.download.total_bytes} value={Math.min(updateStatus.download.received_bytes, updateStatus.download.total_bytes)} aria-label="更新包下载进度"></progress>{/if}
-        {#if updateRestartRequired}<div class="update-status-line"><span>重启后生效</span><strong>{updateStatus.state.active_version}</strong></div>{#if updateRestartAvailable}<button class="copy-confirm" on:click={restartUpdate} disabled={updateLoading}>立即重启</button>{/if}{/if}
-        {#if updateStatus.state.previous_version}<div class="update-status-line"><span>可回滚版本</span><strong>{updateStatus.state.previous_version}</strong></div>{/if}
-        <div class="update-status-line"><span>清单签名</span><strong>{updateStatus.signature_required ? `强制 · ${updateStatus.trusted_key_count} 个信任根` : '可用但未强制'}</strong></div>
-        {#if updateStatus.recovery_required}<div class="update-warning">{updateStatus.recovery_message || '检测到未完成更新 journal，请先人工检查。'}</div>{/if}
-        {#if updatePreflight?.blocked}<div class="update-warning">更新安全预检已阻断：{updatePreflight.migration?.status || (updatePreflight.adapter?.errors || []).join('；') || '请先处理迁移或兼容 adapter 问题。'}</div>{:else if updatePreflight}<small class="copy-note">更新安全预检：通过 · archive.db {updatePreflight.migration?.status || 'ready'}</small>{/if}
-        {#if updateStatus.online_configured}
-          <div class="update-online">
-            <div class="update-online-head"><span>更新来源</span><small>{updateStatus.online_feed_url || '已配置'}</small></div>
-            <div class="update-proxy-field"><label for="update-proxy-scheme">代理协议</label><select id="update-proxy-scheme" bind:value={updateProxyScheme} disabled={updateLoading}><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks5h">SOCKS5h</option></select><label for="update-proxy-address">代理地址</label><input id="update-proxy-address" bind:value={updateProxyAddress} autocomplete="off" spellcheck="false" placeholder="127.0.0.1:7890" disabled={updateLoading} /></div>
-            <small class="copy-note">代理仅用于更新检查和下载。留空地址可关闭代理。</small>
-            <button class="secondary-button" on:click={saveUpdateProxy} disabled={updateLoading}>{updateAction === 'proxy' ? '保存中…' : '保存代理设置'}</button>
-            <button class="secondary-button" on:click={checkOnlineUpdate} disabled={updateLoading}>{updateAction === 'check' ? '检查中…' : '检查在线更新'}</button>
-            {#if onlineUpdate?.available && onlineUpdate.release}
-              <div class="update-online-release"><strong>{onlineUpdate.release.version}</strong><span>{onlineUpdate.release.os}/{onlineUpdate.release.arch} · {formatBytes(onlineUpdate.release.size_bytes)}</span><button class="copy-confirm" on:click={prepareOnlineUpdate} disabled={updateLoading || !!updateStatus?.download || !!updateStatus?.automatic?.manual_download || !!updateStatus?.automatic?.plan_id || !!updateStatus?.automatic?.manual_plan_id}>{updateAction === 'download' ? '下载预检中…' : '下载并预检'}</button></div>
-            {:else if onlineUpdate?.updates_paused}
-              <small class="copy-note">发布方暂缓了在线更新，当前版本可继续使用。</small>
-            {:else if onlineUpdate}
-              <small class="copy-note">检查于 {formatTime(onlineUpdate.checked_at)}，当前没有更高版本。</small>
-            {/if}
-          </div>
-        {/if}
-        <input bind:value={updateBundleRoot} placeholder="离线包目录或 ZIP/TAR 文件绝对路径" aria-label="离线包目录或 ZIP/TAR 文件" />
-        <button class="secondary-button" on:click={prepareUpdate} disabled={updateLoading || !updateBundleRoot.trim()}>{updateAction === 'offline' ? '处理中…' : '预检离线包'}</button>
-        {#if updatePlan}
-          <div class="update-plan"><strong>待确认：{updatePlan.version}</strong><span>{updatePlan.file_count} 个文件 · {formatBytes(updatePlan.total_bytes)}</span>{#if updateRestartAvailable}<button class="copy-confirm" on:click={() => activateUpdate(true)} disabled={updateLoading || updatePreflight?.blocked}>更新并重启</button><button class="secondary-button" on:click={() => activateUpdate(false)} disabled={updateLoading || updatePreflight?.blocked}>稍后重启</button>{:else}<button class="copy-confirm" on:click={() => activateUpdate(false)} disabled={updateLoading || updatePreflight?.blocked}>确认切换版本</button>{/if}</div>
-        {/if}
-        {#if updateStatus.state.previous_version}<button class="update-rollback" on:click={rollbackUpdate} disabled={updateLoading}>回滚到 {updateStatus.state.previous_version}</button>{/if}
-        <div class="update-cleanup-field">
-          <label for="update-cleanup-retention">旧版本保留时长<HelpBubble id="update-cleanup-help" label="自动清理期限说明" text="默认 24 小时。保留期从新版本首次健康确认开始计算；修改后重新计算当前期限，保存不会重新计时。已到期的项目由下一轮后台维护清理，通常在一分钟内；下载占用或恢复异常时会推迟。缩短时长也会缩短回退期，清理后延长时长不能恢复旧版本。仅清理受管理的更新文件，保留当前程序、系统入口、待处理更新、外部离线包和用户数据。" /></label>
-          <select id="update-cleanup-retention" bind:value={updateCleanupMinutes} disabled={updateLoading}>
-            {#if !updateCleanupOptions.some(option => option.minutes === updateCleanupMinutes)}<option value={updateCleanupMinutes}>{updateCleanupMinutes} 分钟（自定义）</option>{/if}
-            {#each updateCleanupOptions as option}<option value={option.minutes}>{option.label}</option>{/each}
-          </select>
-          <button class="secondary-button" on:click={saveUpdateCleanupRetention} disabled={updateLoading || updateStatus.recovery_required || updateCleanupMinutes === (updateStatus.state.cleanup_retention_minutes || 1440)}>{updateAction === 'cleanup' ? '保存中…' : '保存清理时间'}</button>
-        </div>
-        {#if updateCleanupMinutes < 60}<small class="copy-note">测试用短时长，会提前结束旧版本的回退期。</small>{/if}
-        <small class="copy-note">{updateStatus.state.cleanup_after ? `恢复窗口截至 ${formatTime(updateStatus.state.cleanup_after)}，随后自动清理旧包和旧版本。` : '不长期保留历史安装包。'}</small>
-        {#if updateStatus.last_cleanup}<small class="copy-note">上次清理：{formatTime(updateStatus.last_cleanup.completed_at)} · 清理 {updateStatus.last_cleanup.removed_items} 项 · 释放 {formatBytes(updateStatus.last_cleanup.freed_bytes)}。</small>{/if}
-        {#if updateStatus.last_cleanup?.warnings?.length}<HelpBubble id="update-cleanup-warning" label="更新清理说明" text={updateStatus.last_cleanup.warnings.join('；')} />{/if}
-        {#if updateMessage}<div class="update-message">{updateMessage}</div>{/if}
-      </div>
-      {:else}
-        <div class="settings-unavailable">当前服务尚未提供更新配置。</div>
-      {/if}
-      <button class="secondary-button" on:click={exportUpdateDiagnostics} disabled={updateDiagnosticsExporting} title={updateStatus?.last_diagnostic ? `最近故障：${updateStatus.last_diagnostic.code || updateStatus.last_diagnostic.stage} · ${updateStatus.last_diagnostic.id}` : '生成本地诊断包，包含脱敏的更新记录，不含对话或数据库'}>{updateDiagnosticsExporting ? '正在生成诊断包…' : '导出更新诊断'}</button>
-      {#if updateDiagnosticsMessage}<small class="copy-note" role="status">{updateDiagnosticsMessage}</small>{/if}
         </SettingsPanel>
       {/if}
     </SettingsPage>
@@ -5946,7 +6180,7 @@
     <OperationWorkflow destructive={operationOptions.trash || operationOptions.permanent_delete} slot="footer" count={impactPreview?.items?.length || (selectedConversation ? 1 : 0)} selected={operationChosen} selectionError={operationSelectionError} previewed={Boolean(impactPreview)} blocked={Boolean(impactPreview?.blocked)} ready={operationExecutable} loading={previewLoading} confirming={executionBusy || destinationBusy} running={operationExecuting} writesEnabled={lifecycleWritesEnabled} needsPassword={operationOptions.encrypted && !operationArchivePassword.trim()} message={impactPreview?.blocked ? '请处理上方原因后重新检查，也可以先暂存操作。' : operationMessage} on:preview={loadImpactPreview} on:confirm={executeOperation} />
   </LibraryDrawer>
   {/if}
-  <ExecutionConfirmationDialog archived={executionStrategy.archive} bind:open={executionOpen} challenge={executionChallenge} action={operationSummary(executionStrategy)} sourceRoot={executionSourceRoot} targets={executionTargets} destination={[executionStrategy.archive && executionStrategy.archive_local ? destinationStatus?.archive_path : '', executionStrategy.archive && executionStrategy.archive_remote ? '云端归档：' + (githubArchiveTarget?.full_name || '已选择的私有仓库') : '', executionStrategy.trash ? destinationStatus?.trash_path : '', executionStrategy.permanent_delete ? '.codex 源版本删除，跳过回收站' : ''].filter(Boolean).join(' + ')} permanent={executionStrategy.permanent_delete} restricted={lifecycleRestricted} packagedTrash={executionPackagedTrash} busy={executionBusy} message={executionMessage} on:confirm={(event) => submitExecutionConfirmation(event.detail)} on:refresh={requestExecutionConfirmation} on:cancel={cancelExecutionConfirmation} />
+  <ExecutionConfirmationDialog archived={executionStrategy.archive} bind:open={executionOpen} challenge={executionChallenge} action={operationSummary(executionStrategy)} sourceRoot={executionSourceRoot} targets={executionTargets} destination={[executionStrategy.archive && executionStrategy.archive_local ? destinationStatus?.archive_path : '', executionStrategy.archive && executionStrategy.archive_remote ? '云端归档：' + (githubArchiveTarget?.full_name || '已选择的私有仓库') : '', executionStrategy.trash ? destinationStatus?.trash_path : '', executionStrategy.permanent_delete ? '.codex 源版本删除，跳过回收站' : ''].filter(Boolean).join(' + ')} permanent={executionStrategy.permanent_delete} restricted={lifecycleRestricted} packagedTrash={executionPackagedTrash} busy={executionBusy || Boolean(activeWrite)} message={executionMessage} on:confirm={(event) => submitExecutionConfirmation(event.detail)} on:refresh={requestExecutionConfirmation} on:cancel={cancelExecutionConfirmation} />
   <DestinationConfirmation bind:open={destinationOpen} status={destinationStatus} busy={destinationBusy} message={destinationMessage} bind:customPath={trashCustomPath} allowCustomPath={trashDetection?.os !== 'windows'} needsArchive={destinationNeedsArchive} needsTrash={destinationNeedsTrash} on:probe={sendTrashProbe} on:found={(event) => confirmDestination(event.detail)} on:savepath={(event) => correctTrashDestination(event.detail)} on:confirmarchive={() => confirmDestination(undefined, true)} on:refresh={() => openDestinationCheck(destinationNeedsArchive, destinationNeedsTrash)} />
 </div>
 {/if}

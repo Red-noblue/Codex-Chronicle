@@ -54,7 +54,7 @@ func TestPendingOperationWaitsForIdleAndSurvivesRestart(t *testing.T) {
 		ActivityOptions: &activity.Options{Interval: time.Millisecond, Conservative: false, ProcessDetector: detector},
 	}
 	server := NewServerWithOptions(root, nil, options)
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	conversationID := compat.StableConversationID("pending-thread")
 	status, body := pendingJSON(t, handler, http.MethodPost, "/api/v1/operations/pending", `{"conversation_id":"`+conversationID+`","archive":true,"trash":true}`)
 	if status != http.StatusAccepted {
@@ -85,7 +85,7 @@ func TestPendingOperationWaitsForIdleAndSurvivesRestart(t *testing.T) {
 	}
 
 	// 新建 daemon 只读取同一个源根外部的 pending 目录，验证突然重启后意图没有丢失。
-	restarted := NewServerWithOptions(root, nil, options).Handler()
+	restarted := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	status, body = pendingJSON(t, restarted, http.MethodGet, "/api/v1/operations/pending", "")
 	if status != http.StatusOK {
 		t.Fatalf("重启后读取 pending 失败: status=%d body=%v", status, body)
@@ -122,7 +122,7 @@ func TestPendingOperationReturnsToWaitingWhenConversationResumes(t *testing.T) {
 	}
 	detector := &pendingToggleProcessDetector{}
 	options := &LifecycleOptions{Enabled: true, FixtureOnly: true, Descriptor: compat.SyntheticFixtureDescriptor(), ActivityOptions: &activity.Options{Interval: time.Millisecond, Conservative: false, ProcessDetector: detector}}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	conversationID := compat.StableConversationID("pending-resume")
 	status, body := pendingJSON(t, handler, http.MethodPost, "/api/v1/operations/pending", `{"conversation_id":"`+conversationID+`","archive":true}`)
 	if status != http.StatusAccepted {
@@ -157,7 +157,7 @@ func TestPendingRepairIntentIsSavedWithoutWritingSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := &LifecycleOptions{ActivityOptions: &activity.Options{Interval: time.Millisecond, Conservative: false, DisableProcessProbe: true}}
-	handler := NewServerWithOptions(root, nil, options).Handler()
+	handler := workspaceTestHandler(NewServerWithOptions(root, nil, options))
 	conversationID := compat.StableConversationID("pending-repair")
 	status, body := pendingJSON(t, handler, http.MethodPost, "/api/v1/operations/pending", `{"conversation_id":"`+conversationID+`","kind":"repair"}`)
 	if status != http.StatusAccepted {
