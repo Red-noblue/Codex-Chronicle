@@ -28,6 +28,7 @@ import (
 	"codex-chronicle.local/internal/lifecycle"
 	maintenancepkg "codex-chronicle.local/internal/maintenance"
 	"codex-chronicle.local/internal/operation"
+	"codex-chronicle.local/internal/pathpicker"
 	pendingpkg "codex-chronicle.local/internal/pending"
 	"codex-chronicle.local/internal/platform"
 	projectpkg "codex-chronicle.local/internal/project"
@@ -124,6 +125,9 @@ type serverState struct {
 	liveCopyTasks          *copypkg.LiveManager
 	updater                *updatepkg.Manager
 	updateRestart          func(context.Context, string) error
+	pathPicker             pathpicker.ChooseFunc
+	pathPickerMu           sync.Mutex
+	pathPickerCancel       context.CancelFunc
 	recoveryMu             sync.RWMutex
 	recoveryCandidates     []operation.RecoveryCandidate
 	recoveryErrors         []string
@@ -679,6 +683,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("/api/v1/events", s.eventsHandler)
 	register("/api/v1/view-state", (*Server).viewStateHandler)
+	register("/api/v1/desktop/path-picker", (*Server).pathPickerHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if s.version == "" {
 			healthHandler(w, r)

@@ -4,6 +4,8 @@
   import { globalAPI, workspaceURL, watchWorkspace, verifyWorkspaceResponse, type ActiveOperation, type ViewState } from './workspace-sync';
   import { Activity, ArrowLeft, ArrowRight, Check, ChevronRight, Copy, Database, Download, ExternalLink, FolderOpen, KeyRound, Inbox, ListFilter, LoaderCircle, MessagesSquare, PanelLeft, RefreshCw, Search, ShieldCheck, TriangleAlert, X } from '@lucide/svelte';
   import HelpBubble from './HelpBubble.svelte';
+  import PathInput from './PathInput.svelte';
+  import { newCopyFolderName } from './path-picker';
   import { describeUpdate } from './settings/update-status';
   import './settings/updates.css';
   import CompatibilitySettings from './settings/CompatibilitySettings.svelte';
@@ -5147,10 +5149,10 @@
 	        {/if}
 	      </div>
       <form class="workspace-add" on:submit|preventDefault={() => addWorkspace()}>
-	        <div class="section-label">手动添加目录</div>
+	        <div class="section-label">添加目录</div>
 	        <input bind:value={workspaceName} maxlength="120" placeholder="名称（可选）" aria-label="工作区名称" disabled={workspaceLoading || workspacePersisted !== true} />
-	        <input bind:value={workspaceRoot} required placeholder="服务所在设备的源目录绝对路径" aria-label="工作区源根目录" disabled={workspaceLoading || workspacePersisted !== true} />
-	        <input bind:value={workspaceArchiveDB} placeholder="独立 archive.db（可选）" aria-label="独立 archive.db 路径" disabled={workspaceLoading || workspacePersisted !== true} />
+	        <PathInput bind:value={workspaceRoot} request={apiFetch} required placeholder="输入源目录路径，或选择文件夹" label="工作区源根目录" title="选择 Codex 数据文件夹" initialPath={workspaceRoot || currentWorkspace?.root || ''} disabled={workspaceLoading || workspacePersisted !== true} />
+	        <PathInput bind:value={workspaceArchiveDB} request={apiFetch} placeholder="独立 archive.db（可选）" label="独立 archive.db 路径" title="选择现有数据库，或选择文件夹使用其中的 archive.db" kinds={['file', 'directory']} appendName="archive.db" disabled={workspaceLoading || workspacePersisted !== true} />
 	        <button class="secondary-button" type="submit" disabled={workspaceLoading || workspacePersisted !== true || !workspaceRoot.trim()}>{workspaceLoading ? '处理中…' : '添加并读取'}</button>
 	      </form>
 	      {#if workspaceMessage}<div class="workspace-message" role="status">{workspaceMessage}</div>{/if}
@@ -5179,7 +5181,7 @@
             {/each}
           </div>
         {/if}
-        <input bind:value={copyDestination} placeholder={copyDefaultDestination() || '副本目标目录（必须位于 .codex 外）'} aria-label="稳定副本目标目录" />
+        <PathInput bind:value={copyDestination} request={apiFetch} placeholder={copyDefaultDestination() || '副本目标目录（必须位于 .codex 外）'} label="稳定副本目标目录" title="选择副本存放位置，将自动填写新的子目录名" buttonLabel="选择位置" initialPath={copyDestination || copyDefaultDestination()} appendName={newCopyFolderName} />
         <label class="copy-exclude-field">
           <span>副本排除路径（每行一个相对路径）</span>
           <textarea bind:value={copyExcludePathsText} rows="3" aria-label="副本排除路径" placeholder="例如：auth.json&#10;tmp&#10;具体路径相对于 .codex 根目录"></textarea>
@@ -5248,7 +5250,7 @@
           {#if trashDetection.os !== 'windows'}
             <div class="trash-settings-form">
               <label class="section-label" for="trash-custom-path">手动指定回收站目录</label>
-              <input id="trash-custom-path" bind:value={trashCustomPath} maxlength="32768" placeholder={trashDetection.default_path || '输入现存目录的绝对路径'} aria-label="自定义回收站目录" />
+              <PathInput id="trash-custom-path" bind:value={trashCustomPath} request={apiFetch} placeholder={trashDetection.default_path || '输入路径，或选择现有文件夹'} label="自定义回收站目录" title="选择系统回收站目录" initialPath={trashCustomPath || trashDetection.candidate_path || trashDetection.default_path || ''} />
               <div class="trash-settings-buttons">
                 <button class="secondary-button" type="button" on:click={() => saveTrashSettings()} disabled={trashSettingsLoading}>{trashSettingsLoading ? '保存中…' : '保存路径'}</button>
                 <button class="recovery-refresh" type="button" on:click={() => saveTrashSettings('')} disabled={trashSettingsLoading}>恢复默认</button>
@@ -5326,8 +5328,8 @@
         {:else}
           <div class="empty-note compact-note">ArchiveRoot 内暂无可识别归档。</div>
         {/if}
-        <input bind:value={localRestoreArchivePath} placeholder="归档目录绝对路径" aria-label="本地归档目录绝对路径" />
-        <input bind:value={localRestoreTargetRoot} placeholder="恢复目标目录（可选，来源 journal 可省略）" aria-label="恢复目标目录" />
+        <PathInput bind:value={localRestoreArchivePath} request={apiFetch} placeholder="输入归档路径，或选择文件夹" label="本地归档目录绝对路径" title="选择本地归档文件夹" />
+        <PathInput bind:value={localRestoreTargetRoot} request={apiFetch} placeholder="恢复目标目录（可选，来源 journal 可省略）" label="恢复目标目录" title="选择本地恢复目标文件夹" />
         <input bind:value={localRestoreSourceOperationID} placeholder="来源删除 operation ID（可选）" aria-label="来源删除 operation ID" />
         <input bind:value={localRestorePassword} type="password" placeholder="加密归档密码（仅本次操作）" aria-label="加密归档密码" />
         <div class="local-restore-actions">
@@ -5506,7 +5508,7 @@
         {#if githubArchiveMessage}<div class="github-note">{githubArchiveMessage}</div>{/if}
         {#if remoteProviderConfigured && githubArchivesCredentialAvailable && (!remoteTargetRequired || githubArchiveTarget)}
           <div class="github-download-form">
-            <input bind:value={githubDownloadDestination} placeholder="下载到已配置恢复根目录内的文件夹" aria-label="远端归档下载目录" />
+            <PathInput bind:value={githubDownloadDestination} request={apiFetch} placeholder="下载到已配置恢复根目录内的文件夹" label="远端归档下载目录" title="选择恢复根目录内的下载位置" location="remote-recovery" />
             {#if githubDownloadPlan}
               <div class="github-note">预览：将写入 {githubDownloadPlan.output_directory}，包含 {githubDownloadPlan.archive.file_count} 个文件和 {githubDownloadPlan.archive.chunk_count} 个分片。</div>
               <button class="secondary-button" on:click={executeGitHubArchiveDownload} disabled={githubArchiveDownloading !== ''}>确认下载到隔离目录</button>
@@ -5519,7 +5521,7 @@
           </div>
           <details class="github-restore-form">
             <summary>恢复远端归档到本机</summary>
-            <input bind:value={remoteRestoreTargetRoot} placeholder="本机恢复目标目录（必须是独立目录）" aria-label="远端归档本机恢复目标目录" />
+            <PathInput bind:value={remoteRestoreTargetRoot} request={apiFetch} placeholder="本机恢复目标目录（必须是独立目录）" label="远端归档本机恢复目标目录" title="选择独立的恢复目标文件夹" />
             <input bind:value={remoteRestoreSourceOperationID} placeholder="来源删除 operation ID（可选，用于控制面恢复）" aria-label="远端归档来源 operation ID" />
             <input bind:value={remoteRestorePassword} type="password" placeholder="加密归档密码（仅本次操作）" aria-label="远端归档恢复密码" />
             <div class="github-note">点击某个批次的“恢复预览”后，系统会将已校验归档下载到独立 staging，再展示本地文件冲突。预览阶段会产生本项目归档副本。</div>
@@ -5617,7 +5619,7 @@
                 </details>
                 <details class="update-disclosure" data-update-section="offline">
                   <summary><span class="update-setting-copy"><span>离线安装</span><small>使用已下载到本机的安装包</small></span><ChevronRight size={16} aria-hidden="true" /></summary>
-                  <div class="update-disclosure-content"><label class="update-field" for="update-offline-path">安装包路径<input id="update-offline-path" bind:value={updateBundleRoot} placeholder="安装包目录或 ZIP/TAR 文件的绝对路径" disabled={updateLoading} /></label><div class="update-form-footer"><small>先检查安装包，确认后才会安装。</small><button type="button" class="secondary-button" on:click={prepareUpdate} disabled={updateLoading || !updateBundleRoot.trim()}>{updateAction === 'offline' ? '检查中…' : '检查安装包'}</button></div>{#if updatePlan}<small class="update-detail-note">已检查 {updatePlan.version} · {updatePlan.file_count} 个文件 · {formatBytes(updatePlan.total_bytes)}，可在上方确认安装。</small>{/if}</div>
+                  <div class="update-disclosure-content"><div class="update-field"><label for="update-offline-path">安装包路径</label><PathInput id="update-offline-path" bind:value={updateBundleRoot} request={apiFetch} placeholder="输入路径，或选择 ZIP/TAR 文件及安装包文件夹" label="离线安装包路径" title="选择离线安装包" kinds={['file', 'directory']} disabled={updateLoading} /></div><div class="update-form-footer"><small>先检查安装包，确认后才会安装。</small><button type="button" class="secondary-button" on:click={prepareUpdate} disabled={updateLoading || !updateBundleRoot.trim()}>{updateAction === 'offline' ? '检查中…' : '检查安装包'}</button></div>{#if updatePlan}<small class="update-detail-note">已检查 {updatePlan.version} · {updatePlan.file_count} 个文件 · {formatBytes(updatePlan.total_bytes)}，可在上方确认安装。</small>{/if}</div>
                 </details>
                 <details class="update-disclosure" data-update-section="technical" bind:open={updateTechnicalOpen}>
                   <summary><span class="update-setting-copy"><span>技术信息</span><small>更新来源、安全检查与故障详情</small></span><ChevronRight size={16} aria-hidden="true" /></summary>

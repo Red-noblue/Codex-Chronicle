@@ -38,7 +38,7 @@ test('工作区链接保留阅读定位、筛选及片段，源 ID 只出现一�
 });
 
 test('认证更新和注册表全局共享，会话、恢复与索引始终携带工作区', () => {
-  for (const path of ['/api/v1/auth/login', '/api/v1/update/status', '/api/v1/workspaces', '/api/v1/github/settings']) assert.equal(globalAPI(path), true, path);
+  for (const path of ['/api/v1/auth/login', '/api/v1/update/status', '/api/v1/desktop/path-picker', '/api/v1/workspaces', '/api/v1/github/settings']) assert.equal(globalAPI(path), true, path);
   for (const path of ['/api/v1/conversations', '/api/v1/view-state', '/api/v1/search-index', '/api/v1/archives/local/restore/execute', '/api/v1/operations/executions']) assert.equal(globalAPI(path), false, path);
 });
 
