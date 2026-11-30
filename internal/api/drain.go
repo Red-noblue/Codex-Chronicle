@@ -42,6 +42,9 @@ func (s *Server) drainMiddleware(next http.Handler) http.Handler {
 func (s *Server) Drain(ctx context.Context) error {
 	s.drainMu.Lock()
 	s.draining = true
+	if s.pathPickerCancel != nil {
+		s.pathPickerCancel()
+	}
 	s.drainMu.Unlock()
 	s.views.close()
 	ticker := time.NewTicker(50 * time.Millisecond)

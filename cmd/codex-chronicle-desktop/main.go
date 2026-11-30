@@ -44,7 +44,16 @@ func main() {
 	installApp := flag.String("install-app", "", "安装器专用：完整 macOS 应用来源")
 	installTarget := flag.String("install-target", "", "安装器专用：完整 macOS 应用目标")
 	printVersion := flag.Bool("version", false, "显示启动器版本")
+	choosePath := flag.Bool("choose-path", false, "桌面选择窗口专用：从标准输入读取选择请求")
+	pathPickerInfo := flag.Bool("path-picker-info", false, "只读查询系统选择窗口是否可用")
 	flag.Parse()
+	if *pathPickerInfo {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]bool{"available": desktopui.PathPickerAvailable()})
+		return
+	}
+	if *choosePath {
+		os.Exit(choosePathCommand())
+	}
 	autoPort := true
 	flag.Visit(func(option *flag.Flag) {
 		if option.Name == "address" {

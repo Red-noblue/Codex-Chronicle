@@ -29,7 +29,7 @@ type workspaceState struct {
 }
 
 func workspaceGlobalPath(path string) bool {
-	return strings.HasPrefix(path, "/api/v1/auth/") || strings.HasPrefix(path, "/api/v1/update/") ||
+	return strings.HasPrefix(path, "/api/v1/auth/") || strings.HasPrefix(path, "/api/v1/update/") || strings.HasPrefix(path, "/api/v1/desktop/") ||
 		path == "/api/v1/workspaces" || strings.HasPrefix(path, "/api/v1/workspaces/") ||
 		path == "/api/v1/ui-preferences" || strings.HasPrefix(path, "/api/v1/github/auth/") ||
 		path == "/api/v1/github/account" || path == "/api/v1/github/settings" ||

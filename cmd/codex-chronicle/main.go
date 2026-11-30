@@ -21,6 +21,7 @@ import (
 	"codex-chronicle.local/internal/compat"
 	"codex-chronicle.local/internal/compat/authorizedlive"
 	"codex-chronicle.local/internal/desktop"
+	"codex-chronicle.local/internal/pathpicker"
 	"codex-chronicle.local/internal/platform"
 	resourcepkg "codex-chronicle.local/internal/resource"
 	"codex-chronicle.local/internal/store"
@@ -417,6 +418,11 @@ func main() {
 	defer server.Close()
 	defer server.CloseWorkspaceStores()
 	server.SetVersion(version)
+	if desktopLease != nil {
+		if executable, err := os.Executable(); err == nil {
+			server.SetPathPicker(pathpicker.NewClient(filepath.Join(filepath.Dir(executable), desktop.ExecutableName("codex-chronicle-desktop"))))
+		}
+	}
 	settingsPath := strings.TrimSpace(*githubSettingsPath)
 	selectionPath := strings.TrimSpace(*githubSelectionPath)
 	if directory, configErr := os.UserConfigDir(); configErr == nil {

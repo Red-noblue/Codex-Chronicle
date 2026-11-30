@@ -13,7 +13,7 @@ export function workspaceURL(url: string, workspace: string): string {
 }
 
 export function globalAPI(path: string): boolean {
-  return /^\/api\/v1\/(?:auth\/|update\/|workspaces(?:\/|$)|ui-preferences$)/.test(path)
+  return /^\/api\/v1\/(?:auth\/|update\/|desktop\/|workspaces(?:\/|$)|ui-preferences$)/.test(path)
     || /^\/api\/v1\/github\/(?:auth\/|account$|settings$|repositories$|archive-target$|connection-test$)/.test(path);
 }
 
