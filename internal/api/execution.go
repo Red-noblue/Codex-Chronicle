@@ -30,6 +30,8 @@ const confirmationLifetime = 5 * time.Minute
 const maximumExecutionReviews = 32
 
 type executionReview struct {
+	WorkspaceID      string
+	Generation       uint64
 	Preview          batchOperationResponse
 	Input            batchOperationRequest
 	ExpiresAt        time.Time
@@ -41,6 +43,7 @@ type executionReview struct {
 }
 
 type executionConfirmation struct {
+	WorkspaceID    string    `json:"workspace_id"`
 	ID             string    `json:"confirmation_id"`
 	PreviewID      string    `json:"preview_id"`
 	Code           string    `json:"code"`
@@ -48,7 +51,7 @@ type executionConfirmation struct {
 	ExpiresAt      time.Time `json:"expires_at"`
 	BatchSize      int       `json:"batch_size"`
 	Total          int       `json:"total"`
-	TaskID         string    `json:"-"`
+	TaskID         string    `json:"task_id"`
 	Consumed       bool      `json:"-"`
 }
 
@@ -61,6 +64,7 @@ type executionRequest struct {
 
 // executionTask 不保存确认码和密码；独立 journal/恢复包决定物理结果，重启只标记人工复核。
 type executionTask struct {
+	WorkspaceID      string                  `json:"workspace_id"`
 	ID               string                  `json:"id"`
 	PreviewID        string                  `json:"preview_id"`
 	SourceRoot       string                  `json:"source_root"`
@@ -165,7 +169,8 @@ func (s *Server) rememberExecutionReview(ctx context.Context, response *batchOpe
 	}
 	input.ArchivePassword, input.ConfirmationCode = "", ""
 	response.PreviewID = response.BatchID
-	review := &executionReview{Preview: *response, Input: input, InternalCode: code, Destination: destination,
+	response.WorkspaceID = s.currentWorkspace().Definition.ID
+	review := &executionReview{WorkspaceID: response.WorkspaceID, Generation: s.writeGeneration(), Preview: *response, Input: input, InternalCode: code, Destination: destination,
 		RestrictedWork: work, RestrictedDigest: digest, ArchivePreview: response.ArchivePreview, ExpiresAt: time.Now().Add(15 * time.Minute)}
 	s.executionMu.Lock()
 	defer s.executionMu.Unlock()
@@ -237,6 +242,12 @@ func (s *Server) executionAllowed(root string) bool {
 
 func (s *Server) validateExecutionReview(ctx context.Context, review *executionReview, dryRun bool) error {
 	root := s.currentWorkspace().Definition.Root
+	if review.Generation != s.writeGeneration() {
+		return fmt.Errorf("源数据操作已变化，请保留选择并重新预览")
+	}
+	if review.WorkspaceID != s.currentWorkspace().Definition.ID {
+		return fmt.Errorf("预览所属工作区不一致，请重新预览")
+	}
 	if root != review.Preview.SourceRoot || !s.executionAllowed(root) {
 		return fmt.Errorf("源根或执行权限已变化，请重新预览")
 	}
@@ -331,8 +342,15 @@ func (s *Server) executionConfirmationHandler(writer http.ResponseWriter, reques
 		writeError(writer, http.StatusConflict, "没有有效的已审阅计划，请重新生成影响预览")
 		return
 	}
-	if s.executionActive != "" {
-		writeError(writer, http.StatusConflict, "已有执行任务，请等待完成或停止后续项")
+	s.writeMu.Lock()
+	busy := s.activeWrite != nil
+	s.writeMu.Unlock()
+	if s.executionActive != "" || busy {
+		s.writeBusy(writer)
+		return
+	}
+	if s.sourceRecoveryRequiredLocked(request.Context()) {
+		writeRecoveryRequired(writer)
 		return
 	}
 	if len(s.executionLoadErrors) > 0 {
@@ -343,7 +361,7 @@ func (s *Server) executionConfirmationHandler(writer http.ResponseWriter, reques
 	defer s.trashProbeMu.Unlock()
 	if err := s.validateExecutionReview(request.Context(), review, true); err != nil {
 		s.discardExecutionReviewLocked(input.PreviewID)
-		writeError(writer, http.StatusConflict, err.Error())
+		scopeError(writer, "plan_stale", err.Error())
 		return
 	}
 	for id, old := range s.executionConfirmations {
@@ -361,7 +379,7 @@ func (s *Server) executionConfirmationHandler(writer http.ResponseWriter, reques
 		writeError(writer, http.StatusInternalServerError, err.Error())
 		return
 	}
-	confirmation := &executionConfirmation{ID: "confirm-" + id, PreviewID: input.PreviewID, Code: code,
+	confirmation := &executionConfirmation{WorkspaceID: review.WorkspaceID, TaskID: "execution-" + id, ID: "confirm-" + id, PreviewID: input.PreviewID, Code: code,
 		ExpiresAt: time.Now().Add(confirmationLifetime), BatchSize: executionBatchSize, Total: len(review.Preview.Items)}
 	if confirmation.ExpiresAt.After(review.ExpiresAt) {
 		confirmation.ExpiresAt = review.ExpiresAt
@@ -411,6 +429,10 @@ func (s *Server) confirmedExecutionHandler(writer http.ResponseWriter, request *
 		writeError(writer, http.StatusConflict, "请重新取得本次计划的确认数字")
 		return
 	}
+	if confirmation.WorkspaceID != s.currentWorkspace().Definition.ID {
+		scopeError(writer, "workspace_mismatch", "确认所属工作区不一致，请重新预览")
+		return
+	}
 	correct := subtle.ConstantTimeCompare([]byte(input.Code), []byte(confirmation.Code)) == 1 &&
 		subtle.ConstantTimeCompare([]byte(input.AdditionalCode), []byte(confirmation.AdditionalCode)) == 1
 	if confirmation.Consumed {
@@ -437,7 +459,11 @@ func (s *Server) confirmedExecutionHandler(writer http.ResponseWriter, request *
 		return
 	}
 	if s.executionActive != "" {
-		writeError(writer, http.StatusConflict, "已有执行任务，不允许并发删除")
+		s.writeBusy(writer)
+		return
+	}
+	if s.sourceRecoveryRequiredLocked(request.Context()) {
+		writeRecoveryRequired(writer)
 		return
 	}
 	if len(s.executionLoadErrors) > 0 {
@@ -449,7 +475,7 @@ func (s *Server) confirmedExecutionHandler(writer http.ResponseWriter, request *
 	s.trashProbeMu.Unlock()
 	if err != nil {
 		s.discardExecutionReviewLocked(confirmation.PreviewID)
-		writeError(writer, http.StatusConflict, err.Error())
+		scopeError(writer, "plan_stale", err.Error())
 		return
 	}
 	if review.Input.Encrypted && strings.TrimSpace(input.ArchivePassword) == "" {
@@ -469,17 +495,12 @@ func (s *Server) confirmedExecutionHandler(writer http.ResponseWriter, request *
 		writeError(writer, http.StatusInsufficientStorage, err.Error())
 		return
 	}
-	id, err := newBatchOperationID()
-	if err != nil {
-		writeError(writer, http.StatusInternalServerError, err.Error())
-		return
-	}
 	// 复制计划，后续只允许按已提交动作刷新明确共享的资产指纹，不改动缓存中的审阅集合。
 	data, _ := json.Marshal(review.Preview)
 	var preview batchOperationResponse
 	_ = json.Unmarshal(data, &preview)
 	now := time.Now().UTC()
-	task := &executionTask{ID: "execution-" + id, PreviewID: confirmation.PreviewID, SourceRoot: preview.SourceRoot,
+	task := &executionTask{WorkspaceID: review.WorkspaceID, ID: confirmation.TaskID, PreviewID: confirmation.PreviewID, SourceRoot: preview.SourceRoot,
 		State: "running", CreatedAt: now, UpdatedAt: now, BatchSize: executionBatchSize, Preview: preview,
 		Restricted: review.RestrictedWork != "", RecoveryPath: review.RestrictedWork, Strategy: review.Input.operationRequest()}
 	task.Sequential = task.Restricted && s.lifecycle.AuthorizedLive.AllConversations
@@ -506,7 +527,16 @@ func (s *Server) confirmedExecutionHandler(writer http.ResponseWriter, request *
 		writeError(writer, http.StatusConflict, "执行配置已变化，请重新预览")
 		return
 	}
+	writeRelease, writeErr := s.acquireWrite(task.ID, "execution")
+	if writeErr != nil {
+		release()
+		s.writeConflict(writer, writeErr)
+		return
+	}
+	// 本任务持有写入代次；其他页面保留的旧预览会在执行前失效。
+	review.Generation = s.writeGeneration()
 	if err := s.saveExecutionTask(task); err != nil {
+		writeRelease()
 		release()
 		writeError(writer, http.StatusInternalServerError, "执行记录落盘失败，未修改源: "+err.Error())
 		return
@@ -514,7 +544,10 @@ func (s *Server) confirmedExecutionHandler(writer http.ResponseWriter, request *
 	confirmation.TaskID = task.ID
 	s.executionTasks[task.ID], s.executionActive = task, task.ID
 	archive := s.currentWorkspace().Archive
+	workspaceRelease := s.retainWorkspace()
 	go func() {
+		defer workspaceRelease()
+		defer writeRelease()
 		defer release()
 		s.runExecutionTask(task.ID, review, input.ArchivePassword, archive)
 	}()
@@ -536,15 +569,23 @@ func (s *Server) executionTasksHandler(writer http.ResponseWriter, request *http
 	s.executionMu.Lock()
 	defer s.executionMu.Unlock()
 	root := s.currentWorkspace().Definition.Root
+	// 老记录没有 workspace_id 时，仅在已验证的唯一源上下文中补充响应字段，不改写历史记录。
+	render := func(task *executionTask) *executionTask {
+		copy := *task
+		result := &copy
+		if view == "progress" {
+			result = executionProgressView(task)
+		}
+		if result.WorkspaceID == "" {
+			result.WorkspaceID = s.currentWorkspace().Definition.ID
+		}
+		return result
+	}
 	if path == "" && request.Method == http.MethodGet {
 		items := make([]*executionTask, 0)
 		for _, task := range s.executionTasks {
 			if task.SourceRoot == root {
-				if view == "progress" {
-					items = append(items, executionProgressView(task))
-				} else {
-					items = append(items, task)
-				}
+				items = append(items, render(task))
 			}
 		}
 		sort.Slice(items, func(i, j int) bool { return items[i].CreatedAt.After(items[j].CreatedAt) })
@@ -558,11 +599,7 @@ func (s *Server) executionTasksHandler(writer http.ResponseWriter, request *http
 		return
 	}
 	if len(parts) == 1 && request.Method == http.MethodGet {
-		if view == "progress" {
-			writeJSON(writer, http.StatusOK, executionProgressView(task))
-		} else {
-			writeJSON(writer, http.StatusOK, task)
-		}
+		writeJSON(writer, http.StatusOK, render(task))
 		return
 	}
 	if len(parts) == 2 && parts[1] == "stop" && request.Method == http.MethodPost {
@@ -573,7 +610,7 @@ func (s *Server) executionTasksHandler(writer http.ResponseWriter, request *http
 				return
 			}
 		}
-		writeJSON(writer, http.StatusOK, task)
+		writeJSON(writer, http.StatusOK, render(task))
 		return
 	}
 	writeError(writer, http.StatusMethodNotAllowed, "不支持的执行任务请求")

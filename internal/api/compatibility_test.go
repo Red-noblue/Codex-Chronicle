@@ -20,7 +20,7 @@ import (
 func compatibilityPolicy(t *testing.T, s *Server, mode string) *httptest.ResponseRecorder {
 	t.Helper()
 	data, _ := json.Marshal(map[string]string{"root": s.currentRoot(), "policy": mode})
-	return apiJSON(t, s.Handler(), http.MethodPut, "/api/v1/compatibility", string(data))
+	return apiJSON(t, s.testWorkspaceHandler(), http.MethodPut, "/api/v1/compatibility", string(data))
 }
 func configureCompatibility(t *testing.T, s *Server) string {
 	t.Helper()
@@ -49,7 +49,7 @@ func TestCompatibilityPersistsPerWorkspaceAndExplainsMixedVersions(t *testing.T)
 	s := NewServer(root)
 	defer s.Close()
 	path := configureCompatibility(t, s)
-	response := apiJSON(t, s.Handler(), http.MethodGet, "/api/v1/compatibility", "")
+	response := apiJSON(t, s.testWorkspaceHandler(), http.MethodGet, "/api/v1/compatibility", "")
 	var status struct {
 		Mode, Reason, Policy string
 		Versions             []string
@@ -81,7 +81,7 @@ func TestCompatibilityPersistsPerWorkspaceAndExplainsMixedVersions(t *testing.T)
 	if reopened.requireSourceChanges(root) == nil {
 		t.Fatal("保存另一工作区时丢失原策略")
 	}
-	response = apiJSON(t, reopened.Handler(), http.MethodGet, "/api/v1/capabilities", "")
+	response = apiJSON(t, reopened.testWorkspaceHandler(), http.MethodGet, "/api/v1/capabilities", "")
 	if !strings.Contains(response.Body.String(), `"source_policy":"readonly"`) {
 		t.Fatal(response.Body.String())
 	}
@@ -98,7 +98,7 @@ func TestCompatibilityRejectsInvalidInputAndFailedPersistence(t *testing.T) {
 	}
 	path := configureCompatibility(t, s)
 	for _, body := range []string{`{"root":"/other","policy":"readonly"}`, fmt.Sprintf(`{"root":%q,"policy":"force"}`, s.currentRoot()), fmt.Sprintf(`{"root":%q,"policy":"readonly","unknown":true}`, s.currentRoot())} {
-		r := apiJSON(t, s.Handler(), http.MethodPut, "/api/v1/compatibility", body)
+		r := apiJSON(t, s.testWorkspaceHandler(), http.MethodPut, "/api/v1/compatibility", body)
 		if r.Code != 400 && r.Code != 409 {
 			t.Fatalf("接受了无效输入：%s", r.Body.String())
 		}
@@ -134,7 +134,7 @@ func TestCompatibilityReadOnlyBlocksSourceEndpointsAndAllowsDerivedIndex(t *test
 	defer s.Close()
 	configureCompatibility(t, s)
 	requireCompatibilitySaved(t, s, "readonly")
-	handler := s.Handler()
+	handler := s.testWorkspaceHandler()
 	for _, path := range []string{"/api/v1/operations/recover", "/api/v1/maintenance/execute", "/api/v1/maintenance/recover", "/api/v1/archives/local/restore/execute", "/api/v1/archives/local/restore/recovery", "/api/v1/archives/example/restore/execute", "/api/v1/github/archives/example/restore/execute", "/api/v1/archives/example/restore/execute/", "/api/v1/github/archives/example/restore/execute//"} {
 		r := apiJSON(t, handler, http.MethodPost, path, `{}`)
 		if r.Code != 403 || !strings.Contains(r.Body.String(), "仅查看") {
@@ -164,7 +164,7 @@ func TestCompatibilityPolicyInvalidatesOldExecutionConfirmation(t *testing.T) {
 		t.Run(fmt.Sprint(switchBack), func(t *testing.T) {
 			s, ids := executionFixture(t, 1)
 			configureCompatibility(t, s)
-			handler := s.Handler()
+			handler := s.testWorkspaceHandler()
 			confirmation := prepareExecution(t, handler, ids, false)
 			requireCompatibilitySaved(t, s, "readonly")
 			if switchBack {
@@ -211,7 +211,7 @@ func TestCompatibilityCannotSwitchDuringAcceptedSourceTask(t *testing.T) {
 	}
 	s.lifecycle.ControlPlaneMutation = mutation
 	s.lifecycle.TrashProvider = trash
-	handler := s.Handler()
+	handler := s.testWorkspaceHandler()
 	confirmation := prepareExecution(t, handler, ids, true)
 	r := submitExecution(t, handler, confirmation)
 	if r.Code != 202 {
@@ -264,7 +264,7 @@ func TestCompatibilityReadOnlyStillExportsBackup(t *testing.T) {
 	configureCompatibility(t, s)
 	requireCompatibilitySaved(t, s, "readonly")
 	preview := inspectCloudAPI(t, s, id)
-	r := githubSettingsRequest(t, s.Handler(), "POST", "/api/v1/backups/start", map[string]any{"preview_id": preview.ID, "confirm_upload": true}, 202)
+	r := githubSettingsRequest(t, s.testWorkspaceHandler(), "POST", "/api/v1/backups/start", map[string]any{"preview_id": preview.ID, "confirm_upload": true}, 202)
 	var task cloudTask
 	_ = json.Unmarshal(r.Body.Bytes(), &task)
 	result := awaitCloud(t, s, task.ID, func(task cloudTask) bool { return task.State == "completed" || task.State == "failed" })
@@ -285,7 +285,7 @@ func TestCompatibilityArchiveRestoreUsesServerReviewedAction(t *testing.T) {
 	task := cloudTask{ID: "backup-0123456789abcdef01234567", SourceRoot: s.currentRoot()}
 	review := archiveManagementReview{ID: "review", TaskID: task.ID, SourceRoot: task.SourceRoot, Action: "restore", Code: "123456", ExpiresAt: time.Now().Add(time.Minute)}
 	s.cloud = &cloudBackupState{root: t.TempDir(), tasks: map[string]cloudTask{task.ID: task}, reviews: map[string]archiveManagementReview{review.ID: review}}
-	r := executionJSON(t, s.Handler(), "/api/v1/archive-center/"+task.ID+"/execute", map[string]any{"preview_id": review.ID, "confirmation_code": review.Code, "confirm": true, "action": "delete_local"})
+	r := executionJSON(t, s.testWorkspaceHandler(), "/api/v1/archive-center/"+task.ID+"/execute", map[string]any{"preview_id": review.ID, "confirmation_code": review.Code, "confirm": true, "action": "delete_local"})
 	if r.Code != 403 || !strings.Contains(r.Body.String(), "仅查看") {
 		t.Fatalf("用客户端 action 绕过恢复限制：%d %s", r.Code, r.Body.String())
 	}

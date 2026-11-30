@@ -244,6 +244,17 @@ func apiJSON(t *testing.T, handler http.Handler, method, path, body string) *htt
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
+	// 测试客户端与新前端一致，显式携带注册表默认工作区；无作用域拒绝另有专门测试。
+	if !workspaceGlobalPath(request.URL.Path) {
+		workspaceResponse := httptest.NewRecorder()
+		handler.ServeHTTP(workspaceResponse, httptest.NewRequest(http.MethodGet, "/api/v1/workspaces", nil))
+		var body struct {
+			CurrentID string `json:"current_id"`
+		}
+		if json.Unmarshal(workspaceResponse.Body.Bytes(), &body) == nil && body.CurrentID != "" {
+			request.Header.Set(workspaceHeader, body.CurrentID)
+		}
+	}
 	handler.ServeHTTP(recorder, request)
 	return recorder
 }

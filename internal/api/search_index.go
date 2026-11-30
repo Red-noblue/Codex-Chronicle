@@ -62,6 +62,12 @@ func (s *Server) searchIndexHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "工作区已变化，请刷新索引设置后重试")
 			return
 		}
+		if action == "/build" {
+			if _, err := s.checkResources(r.Context()); err != nil {
+				writeError(w, http.StatusInsufficientStorage, err.Error())
+				return
+			}
+		}
 		s.indexTaskMu.Lock()
 		current := s.currentWorkspace()
 		if current.Archive != workspace.Archive || current.Definition.Root != input.Root {
@@ -84,18 +90,14 @@ func (s *Server) searchIndexHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "/build" && r.Method == http.MethodPost {
-			if _, err := s.checkResources(r.Context()); err != nil {
-				s.indexTaskMu.Unlock()
-				writeError(w, http.StatusInsufficientStorage, err.Error())
-				return
-			}
 			ctx, cancel := context.WithCancel(context.Background())
 			s.indexTaskCancel = cancel
 			s.indexTaskDone = make(chan struct{})
 			s.indexTask = searchIndexTask{Root: input.Root, Status: "running", Phase: "scan", StartedAt: time.Now().UTC()}
 			done := s.indexTaskDone
 			s.indexTaskMu.Unlock()
-			go s.runSearchIndex(ctx, workspace, done)
+			release := s.retainWorkspace()
+			go func() { defer release(); s.runSearchIndex(ctx, workspace, done) }()
 			s.writeSearchIndexStatus(w, r, workspace)
 			return
 		}

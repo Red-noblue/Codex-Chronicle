@@ -20,6 +20,7 @@ import (
 )
 
 type archiveManagementReview struct {
+	Generation       uint64          `json:"-"`
 	ID               string          `json:"preview_id"`
 	TaskID           string          `json:"task_id"`
 	Action           string          `json:"action"`
@@ -123,7 +124,7 @@ func (s *Server) archiveCenterHandler(w http.ResponseWriter, r *http.Request) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	review, ok := state.reviews[input.PreviewID]
-	if !ok || review.TaskID != task.ID || review.SourceRoot != s.currentRoot() || time.Now().After(review.ExpiresAt) || !input.Confirm || subtle.ConstantTimeCompare([]byte(input.Code), []byte(review.Code)) != 1 {
+	if !ok || review.Generation != s.writeGeneration() || review.TaskID != task.ID || review.SourceRoot != s.currentRoot() || time.Now().After(review.ExpiresAt) || !input.Confirm || subtle.ConstantTimeCompare([]byte(input.Code), []byte(review.Code)) != 1 {
 		writeError(w, 409, "归档确认不匹配或已过期，请重新查看影响")
 		return
 	}
@@ -141,8 +142,20 @@ func (s *Server) archiveCenterHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !review.RecoverUpdate && s.sourceRecoveryRequiredLocked(r.Context()) {
+		release()
+		writeRecoveryRequired(w)
+		return
+	}
+	writeRelease, writeErr := s.acquireWrite(task.ID, review.Action)
+	if writeErr != nil {
+		release()
+		s.writeConflict(w, writeErr)
+		return
+	}
 	task.ManagementAction, task.ManagementState, task.ManagementError = review.Action, "running", ""
 	if err := state.save(task); err != nil {
+		writeRelease()
 		release()
 		writeError(w, 500, err.Error())
 		return
@@ -150,7 +163,10 @@ func (s *Server) archiveCenterHandler(w http.ResponseWriter, r *http.Request) {
 	state.tasks[task.ID], state.active = task, task.ID
 	ctx, cancel := context.WithCancel(context.Background())
 	state.cancel, state.done = cancel, make(chan struct{})
+	workspaceRelease := s.retainWorkspace()
 	go func(task cloudTask) {
+		defer workspaceRelease()
+		defer writeRelease()
 		defer release()
 		// 后台任务持有独立副本，避免回包序列化和列表读取与状态写入竞争。
 		task.RestoreChecks = maps.Clone(task.RestoreChecks)
@@ -223,7 +239,7 @@ func (s *Server) archiveCopyFingerprint(ctx context.Context, task cloudTask, sou
 }
 
 func (s *Server) previewArchiveManagement(ctx context.Context, state *cloudBackupState, task cloudTask, action, source, password string, updateIfNewer, recoverUpdate bool) (archiveManagementReview, error) {
-	review := archiveManagementReview{ID: "archive-review-" + randomHex(12), TaskID: task.ID, Action: action, Source: source, ExpiresAt: time.Now().Add(5 * time.Minute), SourceRoot: s.currentRoot()}
+	review := archiveManagementReview{Generation: s.writeGeneration(), ID: "archive-review-" + randomHex(12), TaskID: task.ID, Action: action, Source: source, ExpiresAt: time.Now().Add(5 * time.Minute), SourceRoot: s.currentRoot()}
 	review.UpdateIfNewer = action == "restore" && updateIfNewer
 	review.RecoverUpdate = action == "restore" && recoverUpdate
 	valid := map[string]bool{"restore": true, "copy_local": true, "copy_remote": true, "move_local": true, "move_remote": true, "delete_local": true, "delete_remote": true}

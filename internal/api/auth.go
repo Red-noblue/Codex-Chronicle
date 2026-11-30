@@ -35,7 +35,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			writer.Header().Set("Cache-Control", "no-store")
 			writer.Header().Set("Pragma", "no-cache")
 		}
-		if s.authManager == nil || isPublicAuthPath(request) {
+		if s.authManager == nil || isPublicAuthPath(request) || request.Method == http.MethodGet && request.URL.Path == "/api/v1/events" {
 			next.ServeHTTP(writer, request)
 			return
 		}
@@ -169,6 +169,7 @@ func (s *Server) authLogoutHandler(writer http.ResponseWriter, request *http.Req
 		writeAuthError(writer, err)
 		return
 	}
+	s.views.publish("", "auth_changed")
 	writeJSON(writer, http.StatusOK, map[string]any{"read_only": true, "authenticated": false, "revoked": true})
 }
 
@@ -203,6 +204,7 @@ func (s *Server) authSessionRevokeHandler(writer http.ResponseWriter, request *h
 		writeAuthError(writer, err)
 		return
 	}
+	s.views.publish("", "auth_changed")
 	writeJSON(writer, http.StatusOK, map[string]any{"read_only": true, "revoked": true})
 }
 

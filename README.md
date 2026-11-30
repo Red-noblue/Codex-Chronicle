@@ -77,31 +77,68 @@ macOS 包当前只有临时签名，尚无 Developer ID 签名和 Apple 公证�
 
 ## 从源码运行
 
-依赖 Go（版本见 `go.mod`）、Node.js 22+、Python 3（集成测试）；macOS 桌面菜单栏构建还需要 Xcode Command Line Tools。
+以下用于开发调试；日常使用可直接安装上面的预览版，不需要先运行测试。命令适用于 macOS / Linux 的 Bash 或 zsh，请在包含 `go.mod`、`cmd/` 和 `web/` 的仓库根目录执行。
+
+依赖 Go（版本见 `go.mod`）、Node.js 22+；Python 3 用于下方的集成测试。构建 macOS 桌面菜单栏还需要 Xcode Command Line Tools。
+
+先安装前端依赖并构建网页：
 
 ```bash
-cd web
-npm ci
-npm run check
-npm run build
-cd ..
-go test ./...
-go vet ./...
-python3 -m unittest discover -s docs/项目验证 -p test_authorized_live.py
-go run ./cmd/codex-chronicle --scan-root /absolute/path/to/codex-home --archive-db /absolute/path/to/chronicle-data/archive.db --web-root web/dist
+npm --prefix web ci
+npm --prefix web run build
 ```
+
+再启动只读的源码实例。以下路径会按当前仓库位置自动生成，不需要替换占位路径：
+
+```bash
+chronicle_dev_dir="$PWD/.local/source-dev"
+mkdir -p "$chronicle_dev_dir"
+
+go run ./cmd/codex-chronicle \
+  --address 127.0.0.1:0 \
+  --archive-db "$chronicle_dev_dir/archive.db" \
+  --workspace-config "$chronicle_dev_dir/workspaces.json" \
+  --auth-state "$chronicle_dev_dir/auth.json" \
+  --trash-settings "$chronicle_dev_dir/trash-settings.json" \
+  --github-settings "$chronicle_dev_dir/github-settings.json" \
+  --github-archive-selection "$chronicle_dev_dir/github-archive-selection.json" \
+  --github-account codex-chronicle-source-dev \
+  --remote-recovery-root "$chronicle_dev_dir/remote-recovery" \
+  --web-root "$PWD/web/dist"
+```
+
+- 启动后终端会输出“正在监听”及实际地址。在浏览器中打开该地址，前面加上 `http://`；终端需保持运行，按 `Ctrl+C` 安全退出。
+- `127.0.0.1:0` 表示由系统选择一个空闲的本机端口，**不要在浏览器中打开端口 0**。每个源码实例仍只有一个端口，网页和 API 共用，不需要额外启动 `5173`。这样可以与已占用 `8787` 的安装版并行调试。
+- 源码实例的数据库、工作区选择和配置位于仓库的 `.local/source-dev/`，GitHub 凭据使用独立账户标识，不复用安装版的数据库和配置。没有传入真实写入开关，默认只读；首次自动识别 `CODEX_HOME` 或 `~/.codex`，也可在“设置 → 工作区”选择读取目录。
+- 若要固定使用 `8787`，先安全退出占用该端口的本项目实例，再将 `--address` 改为 `127.0.0.1:8787`；显式指定的端口被占用时会报错，不会停止其他程序。
+- 修改前端后重新执行 `npm --prefix web run build`，再刷新网页。`npm --prefix web run dev` 的 `5173` 仅用于需要热更新的前端开发，不是安装版或上述源码实例的入口。
+- 以上直接启动的是开发后台，没有配置安装载荷和更新控制面；应用内安装、自动更新、托盘及重启验收应使用打包后的桌面启动器。源码网页暂时提示更新配置不可用，不代表启动失败。
 
 默认只监听本机。需要远程访问时，必须显式启用 `--allow-remote`，通过一次性绑定码建立会话，并自行配置 TLS 反向代理。
 
-源码运行时也使用 `http://127.0.0.1:8787/`，前端修改后重新执行 `npm run build`。`npm run dev` 使用的 `5173` 仅供需要热更新的前端开发调试，不作为发布入口；发布包不启动 Vite。
+### 开发验证（可选）
 
-构建安装包：
+以下检查与启动步骤分开执行；后台正在前台运行时，可另开终端，或先按 `Ctrl+C` 退出：
 
 ```bash
-bash scripts/build-release.sh 0.1.0-preview.11 darwin arm64
+go test ./...
+go vet ./...
+npm --prefix web test
+npm --prefix web run check
+python3 -m unittest discover -s docs/项目验证 -p test_authorized_live.py
 ```
 
-支持 `darwin / windows / linux` 与 `arm64 / amd64` 组合；macOS 包须在 macOS 构建。Windows EXE、Linux DEB/RPM 由仓库 Actions 工作流进一步封装。
+Python 用例使用独立的合成数据，不读取本机真实 `.codex`，也不会启动日常应用。这组测试依赖 Unix 文件锁和进程接口，不能直接在原生 Windows Python 中运行。末尾 `OK` 仅表示测试断言通过；如果同时出现 `ResourceWarning` 或异常输出，仍需要检查资源释放问题。
+
+### 本地构建安装包
+
+这不是源码启动的前置步骤。先将 `CHRONICLE_VERSION` 设置为尚未发布的目标版本号，再执行；不要复用已经公开的版本号：
+
+```bash
+bash scripts/build-release.sh "${CHRONICLE_VERSION:?请先设置尚未发布的目标版本号}"
+```
+
+默认按当前系统和架构构建，也可在版本号后显式传入 `darwin / windows / linux` 与 `arm64 / amd64`；macOS 包须在 macOS 构建。该脚本只生成本地安装包，不上传 GitHub；公开发布与推荐更新使用下方的候选流程。Windows EXE、Linux DEB/RPM 由仓库 Actions 工作流进一步封装。
 
 ## 工程结构
 

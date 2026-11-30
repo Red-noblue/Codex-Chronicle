@@ -1,5 +1,7 @@
 // 中文说明：统一一次性确认与执行任务的数据约定，确认码和密码不写入浏览器持久存储。
 export type ExecutionConfirmation = {
+  workspace_id: string;
+  task_id: string;
   confirmation_id: string;
   preview_id: string;
   code: string;
@@ -10,6 +12,7 @@ export type ExecutionConfirmation = {
 };
 
 export type ExecutionTask = {
+  workspace_id: string;
   id: string;
   preview_id: string;
   source_root: string;

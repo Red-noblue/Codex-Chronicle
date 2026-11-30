@@ -27,3 +27,11 @@ export function completedRemovalIDs(root: string, tasks: ExecutionTask[], snapsh
     && (!Number.isFinite(snapshotTime) || !task.updated_at || Date.parse(task.updated_at) > snapshotTime))
     .flatMap(task => task.preview.items.filter(item => item.completed).map(item => item.conversation_id)));
 }
+
+// 新快照确认重新存在的会话可能来自恢复；其余已完成移除仍清理，包含当前分页之外的旧选择。
+export function selectionRemovalIDs(root: string, tasks: ExecutionTask[], snapshotAt: string | undefined, presentIDs: string[]): Set<string> {
+  const removed = completedRemovalIDs(root, tasks);
+  const recent = completedRemovalIDs(root, tasks, snapshotAt);
+  for (const id of presentIDs) if (!recent.has(id)) removed.delete(id);
+  return removed;
+}

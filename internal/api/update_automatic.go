@@ -1,4 +1,4 @@
-// 中文说明：为桌面后台调度自动更新与延迟清理；可见网页和未完成任务会推迟自动重启。
+// 中文说明：为桌面后台调度自动更新与延迟清理；用户活动和未完成任务会推迟自动重启。
 package api
 
 import (
@@ -114,7 +114,7 @@ func (s *Server) RunAutomaticUpdates(ctx context.Context, paused func() bool) {
 			return
 		case <-idleTicker.C:
 			// 下载可持续较久，空闲计时独立于下载推进，任务刚结束时不能立即重启。
-			if !s.idleForShutdown() {
+			if !s.backgroundIdle() {
 				s.drainMu.Lock()
 				s.updateLastActivity = time.Now()
 				s.drainMu.Unlock()

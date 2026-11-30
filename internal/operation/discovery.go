@@ -150,7 +150,8 @@ func DiscoverJournals(ctx context.Context, directory string) ([]RecoveryCandidat
 		return candidates, []string{fmt.Sprintf("读取 journal 目录失败：%v", err)}
 	}
 	for _, item := range entries {
-		if item.IsDir() || filepath.Ext(item.Name()) != ".json" {
+		// 归档恢复使用独立 schema 和专门入口，不能当作删除 journal 解析。
+		if item.IsDir() || filepath.Ext(item.Name()) != ".json" || strings.HasPrefix(item.Name(), "restore-") {
 			continue
 		}
 		path := filepath.Join(directory, item.Name())

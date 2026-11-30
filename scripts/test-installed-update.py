@@ -361,20 +361,22 @@ const browser=await openBrowser(1280,1000);
 try{
  await browser.navigate(process.env.CHRONICLE_CLEANUP_UI_URL+'/settings/system');
  await browser.waitFor('document.querySelector("#update-cleanup-retention")');
+ await browser.evaluate(`document.querySelector('[data-update-section="recovery"]').open=true`);
  await browser.evaluate(`window.confirm=(message)=>{window.__cleanupPrompt=message;return false};const select=document.querySelector('#update-cleanup-retention');select.value='1';select.dispatchEvent(new Event('change',{bubbles:true}));`);
- await browser.evaluate(`[...document.querySelectorAll('.update-cleanup-field button')].find(e=>e.textContent.includes('保存清理时间')).click()`);
+ await browser.evaluate(`document.querySelector('[data-update-action="save-retention"]').click()`);
  const cancelled=await browser.evaluate(`fetch('/api/v1/update/status').then(r=>r.json())`);
  if(cancelled.status.state.cleanup_retention_minutes===1)throw Error('取消确认后仍修改了清理期限');
  if(!await browser.evaluate(`window.__cleanupPrompt?.includes('回退')||window.__cleanupPrompt?.includes('旧版本')`))throw Error('缩短期限没有说明回退影响');
- await browser.evaluate(`window.confirm=()=>true;document.querySelector('.update-cleanup-field > button').click()`);
+ await browser.evaluate(`window.confirm=()=>true;document.querySelector('[data-update-action="save-retention"]').click()`);
  await browser.waitFor(`document.querySelector('.update-message')?.textContent.includes('已保存')`);
  await browser.navigate(process.env.CHRONICLE_CLEANUP_UI_URL+'/settings/system');
  await browser.waitFor(`document.querySelector('#update-cleanup-retention')?.value==='1'`);
- await browser.evaluate(`document.querySelector('.update-cleanup-field').scrollIntoView({block:'center'})`);
+ await browser.evaluate(`document.querySelector('[data-update-section="recovery"]').open=true`);
+ await browser.evaluate(`document.querySelector('[data-update-section="recovery"]').scrollIntoView({block:'center'})`);
  if(process.env.CHRONICLE_CLEANUP_SCREENSHOT){const fs=await import('node:fs/promises');const shot=await browser.send('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.CHRONICLE_CLEANUP_SCREENSHOT,Buffer.from(shot.data,'base64'));}
  await browser.resize(480,900);
- await browser.evaluate(`document.querySelector('.update-cleanup-field').scrollIntoView({block:'center'})`);
- const fits=await browser.evaluate(`(()=>{const field=document.querySelector('.update-cleanup-field').getBoundingClientRect();const select=document.querySelector('#update-cleanup-retention').getBoundingClientRect();return select.left>=field.left-1&&select.right<=field.right+1})()`);
+ await browser.evaluate(`document.querySelector('[data-update-section="recovery"]').scrollIntoView({block:'center'})`);
+ const fits=await browser.evaluate(`(()=>{const field=document.querySelector('[data-update-section="recovery"]').getBoundingClientRect();const select=document.querySelector('#update-cleanup-retention').getBoundingClientRect();return select.left>=field.left-1&&select.right<=field.right+1})()`);
  if(!fits)throw Error('清理设置控件溢出容器');
  if(browser.events.some(e=>e.method==='Runtime.exceptionThrown'))throw Error('清理设置页面出现运行异常');
 }finally{await browser.close()}

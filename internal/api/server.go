@@ -1,4 +1,4 @@
-// 中文说明：提供绑定固定扫描根的本地 REST 边界；源 .codex 默认只读，写入仅经显式人工确认和隔离目标。
+// 中文说明：提供请求级工作区的本地 REST 边界；源 .codex 默认只读，写入仅经显式人工确认和隔离目标。
 package api
 
 import (
@@ -38,8 +38,23 @@ import (
 	workspacepkg "codex-chronicle.local/internal/workspace"
 )
 
-// Server 是绑定到一个固定扫描根的本地只读 API 服务。
+// Server 共享后台服务，并为每个请求和任务固定独立的工作区视图。
 type Server struct {
+	*serverState
+	*workspaceState
+	scopedWorkspace *workspaceSnapshot
+}
+
+// serverState 由各工作区视图共享；视图只复制指针，绝不复制互斥锁。
+type serverState struct {
+	workspaceBusyRefs      map[string]int
+	retiredWorkspaces      map[string]workspaceSnapshot
+	workspaceStates        map[string]*workspaceState
+	workspaceRefs          map[string]int
+	writeMu                sync.Mutex
+	activeWrite            *writeOperation
+	writeGenerations       map[string]uint64
+	views                  *viewHub
 	version                string
 	drainMu                sync.Mutex
 	draining               bool
@@ -62,8 +77,6 @@ type Server struct {
 	executionActive        string
 	executionLoadErrors    []string
 	restrictedPreviewMu    sync.Mutex
-	batchReviewMu          sync.RWMutex
-	batchReview            *batchOperationReview
 	tasks                  *application.TaskManager
 	summaryTasks           *application.SummaryTaskManager
 	summaryRegistry        summarypkg.Registry
@@ -98,10 +111,6 @@ type Server struct {
 	pendingStores          map[string]*pendingpkg.Store
 	resourceMu             sync.RWMutex
 	resourceBudget         resourcepkg.Budget
-	indexTaskMu            sync.Mutex
-	indexTask              searchIndexTask
-	indexTaskCancel        context.CancelFunc
-	indexTaskDone          chan struct{}
 	trashSettings          *platform.TrashSettingsStore
 	trashSettingsErr       error
 	uiPreferencesMu        sync.Mutex
@@ -112,7 +121,6 @@ type Server struct {
 	sourceChanges          map[string]int
 	trashProbeMu           sync.Mutex
 	authManager            *auth.Manager
-	copyTasks              *copypkg.Manager
 	liveCopyTasks          *copypkg.LiveManager
 	updater                *updatepkg.Manager
 	updateRestart          func(context.Context, string) error
@@ -177,7 +185,7 @@ func NewServerWithOptionsAndRegistry(root string, archive *store.Store, lifecycl
 	}
 	copyTasks := copypkg.NewManagerWithPlanRoot(copyPlanRoot)
 	summaryRegistry := summarypkg.DefaultRegistry()
-	server := &Server{updateWake: make(chan struct{}, 1), scanner: scanner, root: root, archive: archive, tasks: application.NewTaskManager(scanner), summaryTasks: application.NewSummaryTaskManager(scanner, summaryRegistry), summaryRegistry: summaryRegistry, copyTasks: copyTasks, liveCopyTasks: copypkg.NewLiveManager(), lifecycle: lifecycleOptions, registry: registry, remoteDownloads: make(map[string]*remoteDownloadPlan), remoteRestores: make(map[string]*remoteRestorePlan), localRestorePlans: make(map[string]*localArchiveRestorePlan), remoteDeletes: make(map[string]*remoteDeletePlan), maintenancePlans: make(map[string]maintenancepkg.Plan), cleanupPlans: make(map[string]maintenancepkg.CleanupPlan), pendingStores: make(map[string]*pendingpkg.Store), workspaceArchives: make(map[string]*store.Store), resourceBudget: budget, trashSettings: trashSettings, trashSettingsErr: trashSettingsErr}
+	server := &Server{workspaceState: &workspaceState{copyTasks: copyTasks}, serverState: &serverState{workspaceBusyRefs: map[string]int{}, retiredWorkspaces: map[string]workspaceSnapshot{}, workspaceStates: map[string]*workspaceState{}, workspaceRefs: map[string]int{}, writeGenerations: map[string]uint64{}, views: newViewHub(), updateWake: make(chan struct{}, 1), scanner: scanner, root: root, archive: archive, tasks: application.NewTaskManager(scanner), summaryTasks: application.NewSummaryTaskManager(scanner, summaryRegistry), summaryRegistry: summaryRegistry, liveCopyTasks: copypkg.NewLiveManager(), lifecycle: lifecycleOptions, registry: registry, remoteDownloads: make(map[string]*remoteDownloadPlan), remoteRestores: make(map[string]*remoteRestorePlan), localRestorePlans: make(map[string]*localArchiveRestorePlan), remoteDeletes: make(map[string]*remoteDeletePlan), maintenancePlans: make(map[string]maintenancepkg.Plan), cleanupPlans: make(map[string]maintenancepkg.CleanupPlan), pendingStores: make(map[string]*pendingpkg.Store), workspaceArchives: make(map[string]*store.Store), resourceBudget: budget, trashSettings: trashSettings, trashSettingsErr: trashSettingsErr}}
 	server.executionReviews = make(map[string]*executionReview)
 	server.executionConfirmations = make(map[string]*executionConfirmation)
 	server.executionTasks = make(map[string]*executionTask)
@@ -194,14 +202,17 @@ func (s *Server) Close() {
 	if s == nil {
 		return
 	}
-	s.indexTaskMu.Lock()
-	if s.indexTaskCancel != nil {
-		s.indexTaskCancel()
-	}
-	done := s.indexTaskDone
-	s.indexTaskMu.Unlock()
-	if done != nil {
-		<-done
+	s.views.close()
+	for _, view := range s.workspaceViews() {
+		view.indexTaskMu.Lock()
+		if view.indexTaskCancel != nil {
+			view.indexTaskCancel()
+		}
+		done := view.indexTaskDone
+		view.indexTaskMu.Unlock()
+		if done != nil {
+			<-done
+		}
 	}
 	s.closeCloudBackups()
 	if s.cleanupCancel != nil {
@@ -371,13 +382,17 @@ func (s *Server) initializeLegacyWorkspace(archive *store.Store) {
 	if strings.TrimSpace(s.root) == "" {
 		return
 	}
-	definition, err := workspacepkg.NormalizeDefinition(workspacepkg.Definition{Root: s.root, ArchiveDB: archivePath(archive)})
+	definition, err := workspacepkg.NormalizeDefinition(workspacepkg.Definition{ID: legacyWorkspaceID(s.root), Root: s.root, ArchiveDB: archivePath(archive)})
 	if err != nil {
 		return
 	}
 	s.workspaceReg.Workspaces = append(s.workspaceReg.Workspaces, definition)
 	s.workspaceReg.CurrentID = definition.ID
 	s.workspaceCurrent = definition.ID
+	s.workspaceStates[definition.ID] = s.workspaceState
+	if archive != nil {
+		s.workspaceArchives[definition.ID] = archive
+	}
 }
 
 func (s *Server) configureWorkspaceStore(ctx context.Context, path string) error {
@@ -398,7 +413,7 @@ func (s *Server) configureWorkspaceStore(ctx context.Context, path string) error
 		}
 	}
 	if len(registry.Workspaces) == 0 && strings.TrimSpace(s.root) != "" {
-		definition, normalizeErr := workspacepkg.NormalizeDefinition(workspacepkg.Definition{Root: s.root, ArchiveDB: archivePath(s.archive)})
+		definition, normalizeErr := workspacepkg.NormalizeDefinition(workspacepkg.Definition{ID: legacyWorkspaceID(s.root), Root: s.root, ArchiveDB: archivePath(s.archive)})
 		if normalizeErr != nil {
 			return normalizeErr
 		}
@@ -453,6 +468,9 @@ func (s *Server) configureWorkspaceStore(ctx context.Context, path string) error
 }
 
 func (s *Server) currentWorkspace() workspaceSnapshot {
+	if s.scopedWorkspace != nil {
+		return *s.scopedWorkspace
+	}
 	s.workspaceMu.RLock()
 	defer s.workspaceMu.RUnlock()
 	definition, _ := workspaceDefinition(s.workspaceReg, s.workspaceCurrent)
@@ -520,6 +538,7 @@ func (s *Server) selectWorkspace(ctx context.Context, id string) (workspacepkg.D
 	s.workspaceCurrent = definition.ID
 	s.root = definition.Root
 	s.archive = archive
+	s.views.publish("", "workspaces_changed")
 	return definition, nil
 }
 
@@ -532,6 +551,12 @@ func (s *Server) addWorkspace(ctx context.Context, definition workspacepkg.Defin
 	registry := cloneWorkspaceRegistry(s.workspaceReg)
 	item, err := workspacepkg.Add(ctx, &registry, definition)
 	if err != nil {
+		return workspacepkg.Definition{}, err
+	}
+	if _, retiring := s.retiredWorkspaces[item.ID]; retiring {
+		return workspacepkg.Definition{}, fmt.Errorf("旧工作区仍在释放读取请求，请稍后添加")
+	}
+	if err := s.workspaceStorageConflict(item); err != nil {
 		return workspacepkg.Definition{}, err
 	}
 	if pathWithin(item.Root, s.workspaceStore.Path()) {
@@ -560,20 +585,32 @@ func (s *Server) addWorkspace(ctx context.Context, definition workspacepkg.Defin
 		s.root = item.Root
 		s.archive = openedArchive
 	}
+	s.views.publish("", "workspaces_changed")
 	return item, nil
 }
 
 func (s *Server) removeWorkspace(ctx context.Context, id string) (workspacepkg.Definition, error) {
-	// 与索引任务使用同一锁顺序，避免工作区切换后将仍在构建的数据库关闭。
-	s.indexTaskMu.Lock()
-	defer s.indexTaskMu.Unlock()
 	s.workspaceMu.Lock()
 	defer s.workspaceMu.Unlock()
 	if s.workspaceStore == nil {
 		return workspacepkg.Definition{}, fmt.Errorf("尚未配置持久化工作区注册表")
 	}
-	if definition, ok := workspaceDefinition(s.workspaceReg, id); ok && s.indexTaskCancel != nil && definition.Root == s.indexTask.Root {
-		return workspacepkg.Definition{}, fmt.Errorf("该工作区仍有索引任务，请先停止或等待完成")
+	if s.workspaceBusyRefs[id] > 0 || s.tasks.ActiveCount() > 0 || s.summaryTasks.ActiveCount() > 0 || s.copyTasks.ActiveCount() > 0 || s.liveCopyTasks.ActiveCount() > 0 {
+		return workspacepkg.Definition{}, fmt.Errorf("该工作区仍有请求或后台任务，请等待完成")
+	}
+	if state := s.workspaceStates[id]; state != nil {
+		state.indexTaskMu.Lock()
+		busy := state.indexTaskCancel != nil || state.copyTasks.ActiveCount() > 0
+		state.indexTaskMu.Unlock()
+		if busy {
+			return workspacepkg.Definition{}, fmt.Errorf("该工作区仍有索引任务，请先停止或等待完成")
+		}
+	}
+	s.writeMu.Lock()
+	busy := s.activeWrite != nil
+	s.writeMu.Unlock()
+	if busy {
+		return workspacepkg.Definition{}, fmt.Errorf("仍有写入任务，请等待完成")
 	}
 	registry := cloneWorkspaceRegistry(s.workspaceReg)
 	item, err := workspacepkg.Remove(ctx, &registry, id)
@@ -584,10 +621,9 @@ func (s *Server) removeWorkspace(ctx context.Context, id string) (workspacepkg.D
 		return workspacepkg.Definition{}, err
 	}
 	s.workspaceReg = registry
-	if archive := s.workspaceArchives[id]; archive != nil {
-		_ = archive.Close()
-		delete(s.workspaceArchives, id)
-	}
+	s.views.publish("", "workspaces_changed")
+	s.retiredWorkspaces[id] = workspaceSnapshot{Definition: item, Archive: s.workspaceArchives[id]}
+	s.closeRetiredWorkspaceLocked(id)
 	return item, nil
 }
 
@@ -638,6 +674,11 @@ func samePath(left, right string) bool {
 // Handler 返回 HTTP handler；源 Codex 路径固定，写操作必须通过显式预览、确认和独立目标门禁。
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	register := func(path string, handler func(*Server, http.ResponseWriter, *http.Request)) {
+		mux.HandleFunc(path, s.workspaceHandler(handler))
+	}
+	mux.HandleFunc("/api/v1/events", s.eventsHandler)
+	register("/api/v1/view-state", (*Server).viewStateHandler)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if s.version == "" {
 			healthHandler(w, r)
@@ -645,112 +686,112 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": s.version})
 	})
-	mux.HandleFunc("/api/v1/capabilities", s.capabilitiesHandler)
-	mux.HandleFunc("/api/v1/ui-preferences", s.uiPreferencesHandler)
-	mux.HandleFunc("/api/v1/compatibility", s.compatibilityHandler)
-	mux.HandleFunc("/api/v1/compatibility/detect", s.compatibilityHandler)
-	mux.HandleFunc("/api/v1/resources", s.resourcesHandler)
-	mux.HandleFunc("/api/v1/readiness", s.readinessHandler)
-	mux.HandleFunc("/api/v1/health/preflight", s.preflightHandler)
-	mux.HandleFunc("/api/v1/update/status", s.updateStatusHandler)
-	mux.HandleFunc("/api/v1/update/diagnostics", s.updateDiagnosticsHandler)
-	mux.HandleFunc("/api/v1/update/proxy", s.updateProxyHandler)
-	mux.HandleFunc("/api/v1/update/automatic", s.updateAutomaticHandler)
-	mux.HandleFunc("/api/v1/update/control", s.updateDownloadControlHandler)
-	mux.HandleFunc("/api/v1/update/cleanup-settings", s.updateCleanupSettingsHandler)
-	mux.HandleFunc("/api/v1/update/activity", s.updateActivityHandler)
-	mux.HandleFunc("/api/v1/update/check", s.updateCheckHandler)
-	mux.HandleFunc("/api/v1/update/download", s.updateDownloadHandler)
-	mux.HandleFunc("/api/v1/update/prepare-online", s.updatePrepareOnlineHandler)
-	mux.HandleFunc("/api/v1/update/prepare", s.updatePrepareHandler)
-	mux.HandleFunc("/api/v1/update/activate", s.updateActivateHandler)
-	mux.HandleFunc("/api/v1/update/restart", s.updateRestartHandler)
-	mux.HandleFunc("/api/v1/update/rollback", s.updateRollbackHandler)
-	mux.HandleFunc("/api/v1/auth/status", s.authStatusHandler)
-	mux.HandleFunc("/api/v1/auth/bind", s.authBindHandler)
-	mux.HandleFunc("/api/v1/auth/login", s.authLoginHandler)
-	mux.HandleFunc("/api/v1/auth/logout", s.authLogoutHandler)
-	mux.HandleFunc("/api/v1/auth/sessions", s.authSessionsHandler)
-	mux.HandleFunc("/api/v1/auth/sessions/revoke", s.authSessionRevokeHandler)
-	mux.HandleFunc("/api/v1/auth/audit", s.authAuditHandler)
-	mux.HandleFunc("/api/v1/auth/reset-binding", s.authResetBindingHandler)
-	mux.HandleFunc("/api/v1/auth/reissue-binding", s.authReissueBindingHandler)
-	mux.HandleFunc("/api/v1/workspaces", s.workspacesHandler)
-	mux.HandleFunc("/api/v1/workspaces/discovery", s.workspaceDiscoveryHandler)
-	mux.HandleFunc("/api/v1/workspaces/", s.workspaceActionHandler)
-	mux.HandleFunc("/api/v1/inventory/refresh", s.inventoryRefreshHandler)
-	mux.HandleFunc("/api/v1/inventory", s.inventoryHandler)
-	mux.HandleFunc("/api/v1/analytics", s.analyticsHandler)
-	mux.HandleFunc("/api/v1/maintenance", s.maintenanceHandler)
-	mux.HandleFunc("/api/v1/maintenance/preview", s.maintenancePreviewHandler)
-	mux.HandleFunc("/api/v1/maintenance/execute", s.maintenanceExecuteHandler)
-	mux.HandleFunc("/api/v1/maintenance/recover", s.maintenanceRecoverHandler)
-	mux.HandleFunc("/api/v1/cleanup", s.cleanupHandler)
-	mux.HandleFunc("/api/v1/cleanup/register", s.cleanupRegisterHandler)
-	mux.HandleFunc("/api/v1/cleanup/retention", s.cleanupRetentionHandler)
-	mux.HandleFunc("/api/v1/cleanup/settings", s.cleanupSettingsHandler)
-	mux.HandleFunc("/api/v1/cleanup/preview", s.cleanupPreviewHandler)
-	mux.HandleFunc("/api/v1/cleanup/execute", s.cleanupExecuteHandler)
-	mux.HandleFunc("/api/v1/cleanup/recover", s.cleanupRecoverHandler)
-	mux.HandleFunc("/api/v1/activity", s.activityHandler)
-	mux.HandleFunc("/api/v1/conversations", s.conversationsHandler)
-	mux.HandleFunc("/api/v1/conversations/", s.conversationDetailHandler)
-	mux.HandleFunc("/api/v1/summaries", s.summariesHandler)
-	mux.HandleFunc("/api/v1/summaries/", s.summaryTaskHandler)
-	mux.HandleFunc("/api/v1/search", s.searchHandler)
-	mux.HandleFunc("/api/v1/operations/pending", s.pendingOperationsHandler)
-	mux.HandleFunc("/api/v1/operations/pending/", s.pendingOperationsHandler)
-	mux.HandleFunc("/api/v1/operations/confirmations", s.executionConfirmationHandler)
-	mux.HandleFunc("/api/v1/operations/executions", s.executionTasksHandler)
-	mux.HandleFunc("/api/v1/operations/executions/", s.executionTasksHandler)
-	mux.HandleFunc("/api/v1/operations/preview", s.operationPreviewHandler)
-	mux.HandleFunc("/api/v1/operations/execute", s.operationExecuteHandler)
-	mux.HandleFunc("/api/v1/operations/recovery", s.operationRecoveryListHandler)
-	mux.HandleFunc("/api/v1/operations/recover", s.operationRecoveryExecuteHandler)
-	mux.HandleFunc("/api/v1/operations/batch/preview", s.batchOperationPreviewHandler)
-	mux.HandleFunc("/api/v1/operations/batch/preview/latest", s.latestBatchOperationPreviewHandler)
-	mux.HandleFunc("/api/v1/operations/batch/execute", s.batchOperationExecuteHandler)
-	mux.HandleFunc("/api/v1/archives/local/restore/", s.localArchiveRestoreHandler)
-	mux.HandleFunc("/api/v1/archives/local", s.localArchiveCatalogHandler)
-	mux.HandleFunc("/api/v1/backups", s.cloudBackupsHandler)
-	mux.HandleFunc("/api/v1/backups/", s.cloudBackupsHandler)
-	mux.HandleFunc("/api/v1/archive-center", s.archiveCenterHandler)
-	mux.HandleFunc("/api/v1/archive-center/", s.archiveCenterHandler)
-	mux.HandleFunc("/api/v1/platform/trash", s.trashDetectionHandler)
-	mux.HandleFunc("/api/v1/platform/capabilities", s.platformCapabilitiesHandler)
-	mux.HandleFunc("/api/v1/platform/trash/settings", s.trashSettingsHandler)
-	mux.HandleFunc("/api/v1/operations/destinations", s.operationDestinationsHandler)
-	mux.HandleFunc("/api/v1/platform/trash/probe", s.trashProbeHandler)
-	mux.HandleFunc("/api/v1/operations/destinations/confirm", s.confirmOperationDestinationsHandler)
-	mux.HandleFunc("/api/v1/github/auth/start", s.githubAuthStartHandler)
-	mux.HandleFunc("/api/v1/github/auth/cli", s.githubCLIAuthHandler)
-	mux.HandleFunc("/api/v1/github/account", s.githubAccountHandler)
-	mux.HandleFunc("/api/v1/github/settings", s.githubSettingsHandler)
-	mux.HandleFunc("/api/v1/github/connection-test", s.githubConnectionTestHandler)
-	mux.HandleFunc("/api/v1/github/auth/status", s.githubAuthStatusHandler)
-	mux.HandleFunc("/api/v1/github/auth/revoke", s.githubAuthRevokeHandler)
-	mux.HandleFunc("/api/v1/github/archives", s.githubArchivesHandler)
-	mux.HandleFunc("/api/v1/github/archives/", s.githubArchiveDetailHandler)
+	register("/api/v1/capabilities", (*Server).capabilitiesHandler)
+	register("/api/v1/ui-preferences", (*Server).uiPreferencesHandler)
+	register("/api/v1/compatibility", (*Server).compatibilityHandler)
+	register("/api/v1/compatibility/detect", (*Server).compatibilityHandler)
+	register("/api/v1/resources", (*Server).resourcesHandler)
+	register("/api/v1/readiness", (*Server).readinessHandler)
+	register("/api/v1/health/preflight", (*Server).preflightHandler)
+	register("/api/v1/update/status", (*Server).updateStatusHandler)
+	register("/api/v1/update/diagnostics", (*Server).updateDiagnosticsHandler)
+	register("/api/v1/update/proxy", (*Server).updateProxyHandler)
+	register("/api/v1/update/automatic", (*Server).updateAutomaticHandler)
+	register("/api/v1/update/control", (*Server).updateDownloadControlHandler)
+	register("/api/v1/update/cleanup-settings", (*Server).updateCleanupSettingsHandler)
+	register("/api/v1/update/activity", (*Server).updateActivityHandler)
+	register("/api/v1/update/check", (*Server).updateCheckHandler)
+	register("/api/v1/update/download", (*Server).updateDownloadHandler)
+	register("/api/v1/update/prepare-online", (*Server).updatePrepareOnlineHandler)
+	register("/api/v1/update/prepare", (*Server).updatePrepareHandler)
+	register("/api/v1/update/activate", (*Server).updateActivateHandler)
+	register("/api/v1/update/restart", (*Server).updateRestartHandler)
+	register("/api/v1/update/rollback", (*Server).updateRollbackHandler)
+	register("/api/v1/auth/status", (*Server).authStatusHandler)
+	register("/api/v1/auth/bind", (*Server).authBindHandler)
+	register("/api/v1/auth/login", (*Server).authLoginHandler)
+	register("/api/v1/auth/logout", (*Server).authLogoutHandler)
+	register("/api/v1/auth/sessions", (*Server).authSessionsHandler)
+	register("/api/v1/auth/sessions/revoke", (*Server).authSessionRevokeHandler)
+	register("/api/v1/auth/audit", (*Server).authAuditHandler)
+	register("/api/v1/auth/reset-binding", (*Server).authResetBindingHandler)
+	register("/api/v1/auth/reissue-binding", (*Server).authReissueBindingHandler)
+	register("/api/v1/workspaces", (*Server).workspacesHandler)
+	register("/api/v1/workspaces/discovery", (*Server).workspaceDiscoveryHandler)
+	register("/api/v1/workspaces/", (*Server).workspaceActionHandler)
+	register("/api/v1/inventory/refresh", (*Server).inventoryRefreshHandler)
+	register("/api/v1/inventory", (*Server).inventoryHandler)
+	register("/api/v1/analytics", (*Server).analyticsHandler)
+	register("/api/v1/maintenance", (*Server).maintenanceHandler)
+	register("/api/v1/maintenance/preview", (*Server).maintenancePreviewHandler)
+	register("/api/v1/maintenance/execute", (*Server).maintenanceExecuteHandler)
+	register("/api/v1/maintenance/recover", (*Server).maintenanceRecoverHandler)
+	register("/api/v1/cleanup", (*Server).cleanupHandler)
+	register("/api/v1/cleanup/register", (*Server).cleanupRegisterHandler)
+	register("/api/v1/cleanup/retention", (*Server).cleanupRetentionHandler)
+	register("/api/v1/cleanup/settings", (*Server).cleanupSettingsHandler)
+	register("/api/v1/cleanup/preview", (*Server).cleanupPreviewHandler)
+	register("/api/v1/cleanup/execute", (*Server).cleanupExecuteHandler)
+	register("/api/v1/cleanup/recover", (*Server).cleanupRecoverHandler)
+	register("/api/v1/activity", (*Server).activityHandler)
+	register("/api/v1/conversations", (*Server).conversationsHandler)
+	register("/api/v1/conversations/", (*Server).conversationDetailHandler)
+	register("/api/v1/summaries", (*Server).summariesHandler)
+	register("/api/v1/summaries/", (*Server).summaryTaskHandler)
+	register("/api/v1/search", (*Server).searchHandler)
+	register("/api/v1/operations/pending", (*Server).pendingOperationsHandler)
+	register("/api/v1/operations/pending/", (*Server).pendingOperationsHandler)
+	register("/api/v1/operations/confirmations", (*Server).executionConfirmationHandler)
+	register("/api/v1/operations/executions", (*Server).executionTasksHandler)
+	register("/api/v1/operations/executions/", (*Server).executionTasksHandler)
+	register("/api/v1/operations/preview", (*Server).operationPreviewHandler)
+	register("/api/v1/operations/execute", (*Server).operationExecuteHandler)
+	register("/api/v1/operations/recovery", (*Server).operationRecoveryListHandler)
+	register("/api/v1/operations/recover", (*Server).operationRecoveryExecuteHandler)
+	register("/api/v1/operations/batch/preview", (*Server).batchOperationPreviewHandler)
+	register("/api/v1/operations/batch/preview/latest", (*Server).latestBatchOperationPreviewHandler)
+	register("/api/v1/operations/batch/execute", (*Server).batchOperationExecuteHandler)
+	register("/api/v1/archives/local/restore/", (*Server).localArchiveRestoreHandler)
+	register("/api/v1/archives/local", (*Server).localArchiveCatalogHandler)
+	register("/api/v1/backups", (*Server).cloudBackupsHandler)
+	register("/api/v1/backups/", (*Server).cloudBackupsHandler)
+	register("/api/v1/archive-center", (*Server).archiveCenterHandler)
+	register("/api/v1/archive-center/", (*Server).archiveCenterHandler)
+	register("/api/v1/platform/trash", (*Server).trashDetectionHandler)
+	register("/api/v1/platform/capabilities", (*Server).platformCapabilitiesHandler)
+	register("/api/v1/platform/trash/settings", (*Server).trashSettingsHandler)
+	register("/api/v1/operations/destinations", (*Server).operationDestinationsHandler)
+	register("/api/v1/platform/trash/probe", (*Server).trashProbeHandler)
+	register("/api/v1/operations/destinations/confirm", (*Server).confirmOperationDestinationsHandler)
+	register("/api/v1/github/auth/start", (*Server).githubAuthStartHandler)
+	register("/api/v1/github/auth/cli", (*Server).githubCLIAuthHandler)
+	register("/api/v1/github/account", (*Server).githubAccountHandler)
+	register("/api/v1/github/settings", (*Server).githubSettingsHandler)
+	register("/api/v1/github/connection-test", (*Server).githubConnectionTestHandler)
+	register("/api/v1/github/auth/status", (*Server).githubAuthStatusHandler)
+	register("/api/v1/github/auth/revoke", (*Server).githubAuthRevokeHandler)
+	register("/api/v1/github/archives", (*Server).githubArchivesHandler)
+	register("/api/v1/github/archives/", (*Server).githubArchiveDetailHandler)
 	// 通用远端归档入口；保留 GitHub 路径以兼容已有客户端。
-	mux.HandleFunc("/api/v1/archives", s.remoteArchivesHandler)
-	mux.HandleFunc("/api/v1/archives/", s.remoteArchiveDetailHandler)
-	mux.HandleFunc("/api/v1/github/repositories", s.githubRepositoriesHandler)
-	mux.HandleFunc("/api/v1/github/archive-target", s.githubArchiveTargetHandler)
-	mux.HandleFunc("/api/v1/tasks/scan", s.scanTaskHandler)
-	mux.HandleFunc("/api/v1/tasks/", s.taskHandler)
-	mux.HandleFunc("/api/v1/copies", s.copyHandler)
-	mux.HandleFunc("/api/v1/copies/verify", s.copyVerifyHandler)
-	mux.HandleFunc("/api/v1/copies/", s.copyTaskHandler)
-	mux.HandleFunc("/api/v1/live-copies", s.liveCopyHandler)
-	mux.HandleFunc("/api/v1/live-copies/", s.liveCopyTaskHandler)
-	mux.HandleFunc("/api/v1/catalog/sync", s.catalogSyncHandler)
-	mux.HandleFunc("/api/v1/search-index", s.searchIndexHandler)
-	mux.HandleFunc("/api/v1/search-index/", s.searchIndexHandler)
-	mux.HandleFunc("/api/v1/source-range", s.sourceRangeHandler)
+	register("/api/v1/archives", (*Server).remoteArchivesHandler)
+	register("/api/v1/archives/", (*Server).remoteArchiveDetailHandler)
+	register("/api/v1/github/repositories", (*Server).githubRepositoriesHandler)
+	register("/api/v1/github/archive-target", (*Server).githubArchiveTargetHandler)
+	register("/api/v1/tasks/scan", (*Server).scanTaskHandler)
+	register("/api/v1/tasks/", (*Server).taskHandler)
+	register("/api/v1/copies", (*Server).copyHandler)
+	register("/api/v1/copies/verify", (*Server).copyVerifyHandler)
+	register("/api/v1/copies/", (*Server).copyTaskHandler)
+	register("/api/v1/live-copies", (*Server).liveCopyHandler)
+	register("/api/v1/live-copies/", (*Server).liveCopyTaskHandler)
+	register("/api/v1/catalog/sync", (*Server).catalogSyncHandler)
+	register("/api/v1/search-index", (*Server).searchIndexHandler)
+	register("/api/v1/search-index/", (*Server).searchIndexHandler)
+	register("/api/v1/source-range", (*Server).sourceRangeHandler)
 	if s.authManager != nil {
-		return s.drainMiddleware(s.authMiddleware(s.remoteConfigurationGuard(s.sourcePolicyMiddleware(mux))))
+		return s.drainMiddleware(s.authMiddleware(s.remoteConfigurationGuard(s.mutationPathGuard(mux))))
 	}
-	return s.drainMiddleware(s.remoteConfigurationGuard(s.sourcePolicyMiddleware(mux)))
+	return s.drainMiddleware(s.remoteConfigurationGuard(s.mutationPathGuard(mux)))
 }
 
 func healthHandler(writer http.ResponseWriter, _ *http.Request) {
@@ -1911,6 +1952,10 @@ func (s *Server) summaryTaskHandler(writer http.ResponseWriter, request *http.Re
 		return
 	}
 	id := parts[0]
+	if existing, ok := s.summaryTasks.Get(id); !ok || existing.Root != "" && existing.Root != s.currentRoot() {
+		writeError(writer, http.StatusNotFound, "当前工作区没有此任务")
+		return
+	}
 	if len(parts) > 1 && parts[1] == "events" {
 		if request.Method != http.MethodGet {
 			writeError(writer, http.StatusMethodNotAllowed, "只支持 GET")
@@ -2815,6 +2860,8 @@ type remoteDownloadRequest struct {
 
 // remoteRestorePlan 保存远端归档下载后的本地恢复预览；下载目录位于独立 ArchiveRoot 下。
 type remoteRestorePlan struct {
+	WorkspaceID        string
+	Generation         uint64
 	OperationID        string
 	ArchiveID          string
 	ArchivePath        string
@@ -3077,6 +3124,10 @@ func (s *Server) remoteArchiveRestorePreview(writer http.ResponseWriter, request
 		writeJSON(writer, http.StatusConflict, map[string]any{"read_only": true, "source_read_only": true, "blocked": true, "error": "下载后的远端归档不在安全 ArchiveRoot 内: " + err.Error()})
 		return
 	}
+	if err := s.validateWorkspaceDestination(target); err != nil {
+		scopeError(writer, "workspace_mismatch", err.Error())
+		return
+	}
 	plan, err := operation.PreviewDownloadedArchiveRestore(request.Context(), archivePath, target, sourceJournal, input.ArchivePassword)
 	if err != nil {
 		writeJSON(writer, http.StatusConflict, map[string]any{"read_only": true, "source_read_only": true, "blocked": true, "archive_path": archivePath, "download": download, "error": err.Error()})
@@ -3087,7 +3138,7 @@ func (s *Server) remoteArchiveRestorePreview(writer http.ResponseWriter, request
 		return
 	}
 	now := time.Now().UTC()
-	stored := &remoteRestorePlan{OperationID: plan.RestoreOperationID, ArchiveID: archiveID, ArchivePath: archivePath, StagingDestination: staging, Restore: plan, Download: download, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
+	stored := &remoteRestorePlan{WorkspaceID: s.currentWorkspace().Definition.ID, Generation: s.writeGeneration(), OperationID: plan.RestoreOperationID, ArchiveID: archiveID, ArchivePath: archivePath, StagingDestination: staging, Restore: plan, Download: download, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	s.remoteRestoreMu.Lock()
 	s.pruneRemoteRestorePlansLocked(now)
 	s.remoteRestores[plan.RestoreOperationID] = stored
@@ -3129,6 +3180,16 @@ func (s *Server) remoteArchiveRestoreExecute(writer http.ResponseWriter, request
 		writeError(writer, http.StatusNotFound, "远端恢复预览不存在或已过期")
 		return
 	}
+	if stored.WorkspaceID != s.currentWorkspace().Definition.ID {
+		s.remoteRestoreMu.Unlock()
+		scopeError(writer, "workspace_mismatch", "恢复预览属于其他工作区")
+		return
+	}
+	if stored.Generation+1 != s.writeGeneration() {
+		s.remoteRestoreMu.Unlock()
+		scopeError(writer, "plan_stale", "源数据操作已变化，请重新预览恢复计划")
+		return
+	}
 	if stored.Executing {
 		s.remoteRestoreMu.Unlock()
 		writeError(writer, http.StatusConflict, "远端恢复操作正在执行")
@@ -3142,6 +3203,10 @@ func (s *Server) remoteArchiveRestoreExecute(writer http.ResponseWriter, request
 		stored.Executing = false
 		s.remoteRestoreMu.Unlock()
 		writeJSON(writer, http.StatusConflict, map[string]any{"read_only": true, "source_read_only": true, "blocked": true, "error": "执行时当前工作区已切换，拒绝恢复到错误控制面"})
+		return
+	}
+	if err := s.validateWorkspaceDestination(plan.TargetRoot); err != nil {
+		scopeError(writer, "workspace_mismatch", err.Error())
 		return
 	}
 	result, restoreErr := operation.ExecuteArchiveRestore(request.Context(), plan, s.lifecycle.JournalRoot, operation.RestoreExecutionOptions{ArchivePassword: input.ArchivePassword, ControlPlaneMutation: s.lifecycle.ControlPlaneMutation})
@@ -3721,7 +3786,11 @@ func (s *Server) copyHandler(writer http.ResponseWriter, request *http.Request) 
 		available := strings.EqualFold(filepath.Base(filepath.Clean(root)), ".codex")
 		preparedTasks := []copypkg.TaskSnapshot{}
 		if s.copyTasks != nil {
-			preparedTasks = s.copyTasks.ListPrepared()
+			for _, task := range s.copyTasks.ListPrepared() {
+				if task.SourceRoot == root {
+					preparedTasks = append(preparedTasks, task)
+				}
+			}
 		}
 		writeJSON(writer, http.StatusOK, map[string]any{"read_only": true, "source_read_only": true, "available": available, "source_root": root, "task_api": "/api/v1/copies/", "prepared_tasks": preparedTasks})
 		return
@@ -3758,6 +3827,10 @@ func (s *Server) copyHandler(writer http.ResponseWriter, request *http.Request) 
 	if s.lifecycle != nil && s.lifecycle.ActivityOptions != nil {
 		options := *s.lifecycle.ActivityOptions
 		activityOptions = &options
+	}
+	if err := s.validateWorkspaceDestination(input.DestinationRoot); err != nil {
+		scopeError(writer, "workspace_mismatch", err.Error())
+		return
 	}
 	task := s.copyTasks.StartPrepare(copypkg.CopyRequest{SourceRoot: root, DestinationRoot: input.DestinationRoot, ChunkBytes: input.ChunkBytes, Marker: input.Marker, ExcludePaths: input.ExcludePaths, AllowUnavailableProcessProbe: input.AllowUnavailableProcessProbe, ActivityOptions: activityOptions})
 	writeJSON(writer, http.StatusAccepted, map[string]any{"read_only": true, "source_read_only": true, "blocked": false, "task": task})
@@ -3812,6 +3885,10 @@ func (s *Server) liveCopyHandler(writer http.ResponseWriter, request *http.Reque
 		options := *s.lifecycle.ActivityOptions
 		activityOptions = &options
 	}
+	if err := s.validateWorkspaceDestination(input.DestinationRoot); err != nil {
+		scopeError(writer, "workspace_mismatch", err.Error())
+		return
+	}
 	task := s.liveCopyTasks.StartPrepare(copypkg.LiveSnapshotRequest{SourceRoot: root, DestinationRoot: input.DestinationRoot, ExcludePaths: input.ExcludePaths, ActivityOptions: activityOptions})
 	writeJSON(writer, http.StatusAccepted, map[string]any{"read_only": true, "source_read_only": true, "blocked": false, "mode": copypkg.LiveBestEffort, "task": task})
 }
@@ -3829,6 +3906,10 @@ func (s *Server) liveCopyTaskHandler(writer http.ResponseWriter, request *http.R
 		return
 	}
 	id := parts[0]
+	if existing, ok := s.liveCopyTasks.Get(id); !ok || existing.SourceRoot != "" && existing.SourceRoot != s.currentRoot() {
+		writeError(writer, http.StatusNotFound, "当前工作区没有此任务")
+		return
+	}
 	if len(parts) == 1 {
 		if request.Method != http.MethodGet {
 			writeError(writer, http.StatusMethodNotAllowed, "只支持 GET")
@@ -3879,6 +3960,10 @@ func (s *Server) copyTaskHandler(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	id := parts[0]
+	if existing, ok := s.copyTasks.Get(id); !ok || existing.SourceRoot != "" && existing.SourceRoot != s.currentRoot() {
+		writeError(writer, http.StatusNotFound, "当前工作区没有此任务")
+		return
+	}
 	if len(parts) == 1 {
 		if request.Method != http.MethodGet {
 			writeError(writer, http.StatusMethodNotAllowed, "只支持 GET")
@@ -3991,6 +4076,10 @@ func (s *Server) taskHandler(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	id := parts[0]
+	if existing, ok := s.tasks.Get(id); !ok || existing.Root != "" && existing.Root != s.currentRoot() {
+		writeError(writer, http.StatusNotFound, "当前工作区没有此任务")
+		return
+	}
 	if len(parts) > 1 && parts[1] == "events" {
 		if request.Method != http.MethodGet {
 			writeError(writer, http.StatusMethodNotAllowed, "只支持 GET")

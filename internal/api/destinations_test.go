@@ -52,7 +52,7 @@ func destinationRequest(t *testing.T, s *Server, path string, input any) *httpte
 	}
 	request := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(data))
 	writer := httptest.NewRecorder()
-	s.Handler().ServeHTTP(writer, request)
+	s.testWorkspaceHandler().ServeHTTP(writer, request)
 	return writer
 }
 

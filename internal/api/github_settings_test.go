@@ -59,7 +59,7 @@ func TestGitHubSettingsEndToEndWithSimulatedGitHub(t *testing.T) {
 	if err := server.SetGitHubSettings(path, GitHubSettings{}, tokens, "test", selection); err != nil {
 		t.Fatal(err)
 	}
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	githubSettingsRequest(t, handler, "GET", "/api/v1/github/settings", nil, 200)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("读取配置不应创建配置文件")
@@ -127,7 +127,7 @@ func TestGitHubSettingsEndToEndWithSimulatedGitHub(t *testing.T) {
 	if err := restarted.SetGitHubSettings(path, GitHubSettings{}, tokens, "test", selection); err != nil {
 		t.Fatal(err)
 	}
-	githubSettingsRequest(t, restarted.Handler(), "GET", "/api/v1/archives", nil, 200)
+	githubSettingsRequest(t, workspaceTestHandler(restarted), "GET", "/api/v1/archives", nil, 200)
 	data, _ := os.ReadFile(path)
 	if strings.Contains(string(data), "runtime-token") || strings.Contains(string(data), "access_token") {
 		t.Fatal("配置文件中不应存在访问令牌")
@@ -161,7 +161,7 @@ func TestGitHubSettingsRejectUnsafeChangesAndKeepPreviousState(t *testing.T) {
 	if err := server.SetGitHubSettings(path, GitHubSettings{}, archive.NewMemoryGitHubTokenStore(), "test", nil); err != nil {
 		t.Fatal(err)
 	}
-	handler := server.Handler()
+	handler := workspaceTestHandler(server)
 	githubSettingsRequest(t, handler, "PUT", "/api/v1/github/settings", GitHubSettings{ClientID: "valid-client"}, 200)
 	for _, input := range []any{
 		GitHubSettings{ClientID: "ghp_secret"}, GitHubSettings{APIBaseURL: "http://github.example"},

@@ -43,6 +43,7 @@ func (s *Server) Drain(ctx context.Context) error {
 	s.drainMu.Lock()
 	s.draining = true
 	s.drainMu.Unlock()
+	s.views.close()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -64,17 +65,30 @@ func (s *Server) idleForShutdown() bool {
 	if requests != 0 {
 		return false
 	}
+	return s.backgroundIdle()
+}
+
+// backgroundIdle 不把状态轮询算作持续工作；真正退出仍等待所有 HTTP 请求结束。
+func (s *Server) backgroundIdle() bool {
 	s.executionMu.Lock()
 	executing := s.executionActive != ""
 	s.executionMu.Unlock()
 	if executing {
 		return false
 	}
-	s.indexTaskMu.Lock()
-	indexing := s.indexTaskCancel != nil
-	s.indexTaskMu.Unlock()
-	if indexing {
+	s.writeMu.Lock()
+	writing := s.activeWrite != nil
+	s.writeMu.Unlock()
+	if writing {
 		return false
+	}
+	for _, view := range s.workspaceViews() {
+		view.indexTaskMu.Lock()
+		indexing := view.indexTaskCancel != nil || view.copyTasks.ActiveCount() > 0
+		view.indexTaskMu.Unlock()
+		if indexing {
+			return false
+		}
 	}
 	s.cloudMu.Lock()
 	cloud := s.cloud

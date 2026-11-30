@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 const source = await readFile(new URL('../src/sessions/selection.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
-const { completedRemovalIDs, readConversationSelection: read, writeConversationSelection: write } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+const { completedRemovalIDs, selectionRemovalIDs, readConversationSelection: read, writeConversationSelection: write } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 function storage() {
   const values = new Map();
   return { values, getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
@@ -74,4 +74,10 @@ test('部分失败只清除逐项确认完成的目标，不根据总进度猜�
 test('其他工作区和仅归档操作不清除当前选择', () => {
   const tasks = [task('/work/b', { trash: true }, 'completed', [{ conversation_id: 'same-id', completed: true }]), task('/work/a', { archive: true }, 'completed', [{ conversation_id: 'archived', completed: true }])];
   assert.deepEqual(completedRemovalIDs('/work/a', tasks), new Set());
+});
+
+test('刷新后仍清理已删除的分页外选择，同时保留新快照确认恢复的同 ID 会话', () => {
+  const tasks = [{ source_root: '/A', strategy: { trash: true }, updated_at: '2026-11-29T00:00:00Z', preview: { items: [{ conversation_id: 'removed', completed: true }, { conversation_id: 'restored', completed: true }] } }];
+  assert.deepEqual(selectionRemovalIDs('/A', tasks, '2026-11-29T00:01:00Z', ['restored']), new Set(['removed']));
+  assert.deepEqual(selectionRemovalIDs('/A', tasks, '2026-11-28T23:59:00Z', ['restored']), new Set(['removed', 'restored']));
 });
