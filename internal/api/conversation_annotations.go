@@ -13,6 +13,7 @@ import (
 	"codex-chronicle.local/internal/application"
 	"codex-chronicle.local/internal/domain"
 	"codex-chronicle.local/internal/reader"
+	"codex-chronicle.local/internal/store"
 )
 
 func (s *Server) conversationAnnotationsHandler(w http.ResponseWriter, r *http.Request) {
@@ -48,10 +49,29 @@ func (s *Server) conversationAnnotationsHandler(w http.ResponseWriter, r *http.R
 			unique = append(unique, id)
 		}
 	}
-	items, err := archive.ConversationAnnotations(r.Context(), s.currentRoot(), unique)
+	report, reportErr := s.readOnlyReportWithOptionsAndFreshness(r, application.ScanOptions{}, true)
+	if reportErr.status != 0 {
+		writeError(w, reportErr.status, reportErr.message)
+		return
+	}
+	currentIDs := make([]string, 0, len(unique))
+	for _, id := range unique {
+		if reportContainsConversation(report.report.Conversations, id) {
+			currentIDs = append(currentIDs, id)
+		}
+	}
+	annotations, err := archive.ConversationAnnotations(r.Context(), report.report.Root, currentIDs)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	items := make(map[string]store.ConversationAnnotation, len(unique))
+	for _, id := range unique {
+		if item, ok := annotations[id]; ok {
+			items[id] = item
+		} else {
+			items[id] = store.ConversationAnnotation{ConversationID: id, Tags: []string{}}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"read_only": true, "items": items})
 }

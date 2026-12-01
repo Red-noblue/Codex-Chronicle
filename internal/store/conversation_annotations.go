@@ -1,4 +1,4 @@
-// 中文说明：将收藏、标签和备注保存在 Chronicle 的 archive.db，并提供工作区筛选与孤儿清理。
+// 中文说明：将收藏、标签和备注保存在 Chronicle 的 archive.db，由 API 按当前 inventory 限定读取会话。
 package store
 
 import (

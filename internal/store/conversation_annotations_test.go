@@ -1,4 +1,4 @@
-// 中文说明：验证收藏、标签和备注只写入 archive.db，支持组合筛选并随会话派生数据清理。
+// 中文说明：验证收藏、标签和备注只写入 archive.db，支持组合筛选并在会话暂时消失时保留。
 package store
 
 import (
@@ -74,11 +74,42 @@ func TestConversationAnnotationsRejectInvalidTagsAndNotes(t *testing.T) {
 	}
 }
 
-func TestSyncInventoryRemovesAnnotationsForDisappearedConversations(t *testing.T) {
+func TestScannerKeepsConversationIDWhenRolloutReturns(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	rollout := filepath.Join(root, "rollout.jsonl")
-	content := "{\"type\":\"session_meta\",\"payload\":{\"id\":\"annotation-cleanup\"}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"input_text\":\"派生标注清理\"}]}}\n"
+	content := "{\"type\":\"session_meta\",\"payload\":{\"id\":\"annotation-restore\"}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"input_text\":\"恢复会话 ID\"}]}}\n"
+	if err := os.WriteFile(rollout, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scanner := application.NewScanner()
+	initial, err := scanner.Scan(ctx, root)
+	if err != nil || len(initial.Conversations) != 1 {
+		t.Fatalf("初次扫描合成会话失败: count=%d err=%v", len(initial.Conversations), err)
+	}
+	if err := os.Remove(rollout); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rollout, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := scanner.Scan(ctx, root)
+	if err != nil || len(restored.Conversations) != 1 {
+		t.Fatalf("恢复后的合成会话扫描失败: count=%d err=%v", len(restored.Conversations), err)
+	}
+	if restored.Conversations[0].ID != initial.Conversations[0].ID {
+		t.Fatalf("同一 rollout 恢复后会话 ID 改变: before=%q after=%q", initial.Conversations[0].ID, restored.Conversations[0].ID)
+	}
+}
+
+func TestSyncInventoryRetainsAnnotationsUntilConversationReturns(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	rollout := filepath.Join(root, "rollout.jsonl")
+	content := "{\"type\":\"session_meta\",\"payload\":{\"id\":\"annotation-cleanup\"}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"input_text\":\"派生标注恢复\"}]}}\n"
 	if err := os.WriteFile(rollout, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +127,8 @@ func TestSyncInventoryRemovesAnnotationsForDisappearedConversations(t *testing.T
 		t.Fatal(err)
 	}
 	id := report.Conversations[0].ID
-	if _, err := archive.SaveConversationAnnotation(ctx, root, id, true, "note", []string{"tag"}); err != nil {
+	want := ConversationAnnotation{ConversationID: id, Favorite: true, Note: "恢复后仍保留", Tags: []string{"发布", "常用"}}
+	if _, err := archive.SaveConversationAnnotation(ctx, root, id, want.Favorite, want.Note, []string{"发布", "常用"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(rollout); err != nil {
@@ -109,20 +141,27 @@ func TestSyncInventoryRemovesAnnotationsForDisappearedConversations(t *testing.T
 	if _, err := archive.SyncInventory(ctx, updated); err != nil {
 		t.Fatal(err)
 	}
-	var count int
-	if err := archive.db.QueryRowContext(ctx, `SELECT count(*) FROM conversation_annotations WHERE conversation_id=?`, id).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("orphan annotation remained after derived conversation removal: count=%d err=%v", count, err)
+	if err := os.WriteFile(rollout, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if err := archive.db.QueryRowContext(ctx, `SELECT count(*) FROM conversation_tags WHERE conversation_id=?`, id).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("orphan tags remained after derived conversation removal: count=%d err=%v", count, err)
+	restored, err := scanner.Scan(ctx, root)
+	if err != nil || len(restored.Conversations) != 1 || restored.Conversations[0].ID != id {
+		t.Fatalf("恢复后会话 ID 不稳定: conversations=%+v err=%v", restored.Conversations, err)
+	}
+	if _, err := archive.SyncInventory(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	items, err := archive.ConversationAnnotations(ctx, root, []string{id})
+	if err != nil || !items[id].Favorite || items[id].Note != want.Note || !reflect.DeepEqual(items[id].Tags, want.Tags) {
+		t.Fatalf("会话恢复后标注未保留: item=%+v want=%+v err=%v", items[id], want, err)
 	}
 }
 
-func TestRemoveConversationDerivedRemovesAnnotationAndTags(t *testing.T) {
+func TestRemoveConversationDerivedRetainsAnnotationsUntilConversationReturns(t *testing.T) {
 	ctx := t.Context()
 	root := t.TempDir()
 	path := filepath.Join(root, "rollout.jsonl")
-	body := "{\"type\":\"session_meta\",\"payload\":{\"id\":\"annotation-delete\"}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"派生数据删除\"}]}}\n"
+	body := "{\"type\":\"session_meta\",\"payload\":{\"id\":\"annotation-delete\"}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"派生数据恢复\"}]}}\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -139,20 +178,28 @@ func TestRemoveConversationDerivedRemovesAnnotationAndTags(t *testing.T) {
 	if _, err := archive.SyncInventory(ctx, report); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := archive.SaveConversationAnnotation(ctx, root, id, true, "note", []string{"tag"}); err != nil {
+	want := ConversationAnnotation{ConversationID: id, Favorite: true, Note: "恢复后仍保留", Tags: []string{"发布", "常用"}}
+	if _, err := archive.SaveConversationAnnotation(ctx, root, id, want.Favorite, want.Note, []string{"发布", "常用"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := archive.RemoveConversationDerived(ctx, root, id); err != nil {
 		t.Fatal(err)
 	}
-	var annotations, tags int
-	if err := archive.db.QueryRowContext(ctx, `SELECT count(*) FROM conversation_annotations WHERE conversation_id=?`, id).Scan(&annotations); err != nil {
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := archive.db.QueryRowContext(ctx, `SELECT count(*) FROM conversation_tags WHERE conversation_id=?`, id).Scan(&tags); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if annotations != 0 || tags != 0 {
-		t.Fatalf("deleted conversation left annotations/tags: %d/%d", annotations, tags)
+	restored, err := application.NewScanner().Scan(ctx, root)
+	if err != nil || len(restored.Conversations) != 1 || restored.Conversations[0].ID != id {
+		t.Fatalf("恢复后会话 ID 不稳定: conversations=%+v err=%v", restored.Conversations, err)
+	}
+	if _, err := archive.SyncInventory(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	items, err := archive.ConversationAnnotations(ctx, root, []string{id})
+	if err != nil || !items[id].Favorite || items[id].Note != want.Note || !reflect.DeepEqual(items[id].Tags, want.Tags) {
+		t.Fatalf("派生数据移除路径恢复后标注未保留: item=%+v want=%+v err=%v", items[id], want, err)
 	}
 }

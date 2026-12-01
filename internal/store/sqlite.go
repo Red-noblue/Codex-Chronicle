@@ -497,9 +497,6 @@ func (s *Store) syncInventory(ctx context.Context, report domain.InventoryReport
 		if _, err := tx.ExecContext(ctx, "DELETE FROM conversations WHERE workspace_id = ? AND last_seen_run_id <> ?", workspaceID, runID); err != nil {
 			return SyncResult{}, fmt.Errorf("清理已消失对话失败: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_annotations WHERE workspace_id=? AND conversation_id NOT IN (SELECT id FROM conversations WHERE workspace_id=?)`, workspaceID, workspaceID); err != nil {
-			return SyncResult{}, fmt.Errorf("清理已消失会话的收藏和标签失败: %w", err)
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return SyncResult{}, fmt.Errorf("提交 inventory 事务失败: %w", err)
@@ -606,9 +603,6 @@ func (s *Store) RemoveConversationDerived(ctx context.Context, root, conversatio
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_assets WHERE conversation_id = ?`, conversationID); err != nil {
 		return fmt.Errorf("删除对话资产关系失败: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_annotations WHERE workspace_id = ? AND conversation_id = ?`, workspaceID, conversationID); err != nil {
-		return fmt.Errorf("删除会话收藏和标签失败: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ? AND workspace_id = ?`, conversationID, workspaceID); err != nil {
 		return fmt.Errorf("删除对话派生摘要失败: %w", err)
