@@ -55,6 +55,7 @@ func (s *Server) updateProxyHandler(writer http.ResponseWriter, request *http.Re
 }
 
 func (s *Server) updateStatusHandler(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("Cache-Control", "no-store")
 	if request.Method != http.MethodGet {
 		writeError(writer, http.StatusMethodNotAllowed, "只支持 GET")
 		return
@@ -73,6 +74,7 @@ func (s *Server) updateStatusHandler(writer http.ResponseWriter, request *http.R
 
 // updateCheckHandler 只读取配置的在线 feed，不下载或切换版本。
 func (s *Server) updateCheckHandler(writer http.ResponseWriter, request *http.Request) {
+	writer.Header().Set("Cache-Control", "no-store")
 	if request.Method != http.MethodGet {
 		writeError(writer, http.StatusMethodNotAllowed, "只支持 GET")
 		return

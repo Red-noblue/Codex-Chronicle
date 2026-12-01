@@ -27,6 +27,9 @@ func TestBuildAnalyticsAggregatesTokensAndDailyUsage(t *testing.T) {
 	if len(result.Daily) != 1 || result.Daily[0].Date != "2026-10-28" || result.Daily[0].TotalTokens != 30 {
 		t.Fatalf("unexpected daily trend: %+v", result.Daily)
 	}
+	if len(result.Monthly) != 1 || result.Monthly[0].Date != "2026-10" || result.Monthly[0].TotalTokens != 30 || len(result.LargestSessions) != 2 {
+		t.Fatalf("unexpected monthly/top sessions: %+v", result)
+	}
 	if len(result.Models) != 1 || result.Models[0].Name != "gpt" || result.Models[0].Count != 2 {
 		t.Fatalf("unexpected model distribution: %+v", result.Models)
 	}

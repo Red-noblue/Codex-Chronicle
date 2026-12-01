@@ -205,6 +205,20 @@
         <details class="analytics-token-details"><summary>Token 记录与会话状态</summary><div class="analytics-token-grid"><div><span>输入</span><strong>{number(current.token_usage.input_tokens)}</strong></div><div><span>缓存输入</span><strong>{number(current.token_usage.cached_input_tokens)}</strong><small>输入内占比 {cacheRatio}</small></div><div><span>输出</span><strong>{number(current.token_usage.output_tokens)}</strong></div><div><span>推理输出</span><strong>{number(current.token_usage.reasoning_output_tokens)}</strong></div></div><div class="analytics-status-list">{#each current.statuses ?? [] as row}<button type="button" class="secondary-button" disabled={loading} on:click={() => inspect({ status: row.name })}>{statusLabels[row.name] || row.name}<strong>{number(row.count)}</strong></button>{/each}</div><p>缓存输入、推理输出可能是对应类别的子项，各字段不直接相加或换算费用。</p></details>
         <details class="analytics-method"><summary><Info aria-hidden="true" />统计口径与数据来源</summary><p>时间图将每段会话的累计记录归入其最后更新时间；缺少更新时间时使用开始时间。它表示会话的时间分布，不是当天实际 token 消耗。日期统一使用 UTC。</p><p>“全部日期”包含日期未知的会话；选定日期范围后，这些会话不参与范围统计。没有会话的日期显示为零，长时间范围按连续日期合并。</p><p>筛选后的大小只统计已解析出的关联文件，并对同一范围、同一项目内的相同路径去重。共享文件可能同时属于多个项目，整文件大小不代表可回收空间；排行之间不能据此直接相加。</p><dl><dt>源目录</dt><dd><code>{sourceRoot}</code></dd><dt>扫描时间</dt><dd>{formatTime(current.generated_at)}</dd><dt>源文件总量</dt><dd>{number(current.source_file_count ?? overview?.file_count ?? current.file_count)} 个 · {bytes(current.source_total_bytes ?? overview?.total_bytes ?? current.total_bytes)}</dd><dt>有记录的日期</dt><dd>{current.available_from || '未知'} 至 {current.available_to || '未知'}</dd></dl></details>
       </section>
+      <section class="analytics-secondary analytics-enhanced-stats" aria-label="月度趋势与会话容量">
+        <details open><summary>月度趋势与空间估算</summary>
+          <div class="analytics-mini-grid">
+            <div><span>可回收候选空间</span><strong>{bytes(current.recoverable_storage_bytes ?? 0)}</strong><small>只读估算，执行前仍需逐项确认</small></div>
+            <div><span>统计来源</span><strong>现有目录快照</strong><small>不会因打开此面板重复全量扫描</small></div>
+          </div>
+          {#if current.monthly?.length}
+            <div class="analytics-table-scroll"><table><caption>按 UTC 月份聚合</caption><thead><tr><th>月份</th><th>会话</th><th>消息</th><th>tokens</th></tr></thead><tbody>{#each current.monthly as point}<tr><td>{point.date}</td><td>{number(point.conversations)}</td><td>{number(point.messages)}</td><td>{number(point.total_tokens)}</td></tr>{/each}</tbody></table></div>
+          {:else}<p class="analytics-rank-empty">暂无可归类的月份。</p>{/if}
+        </details>
+        <details><summary>最大会话 Top 10</summary>
+          {#if current.largest_sessions?.length}<div class="analytics-ranking-list">{#each current.largest_sessions as row}<div class="analytics-top-session"><code>{row.name}</code><span>{number(row.total_tokens ?? 0)} tokens · {bytes(row.total_bytes ?? 0)}</span></div>{/each}</div>{:else}<p class="analytics-rank-empty">暂无会话数据。</p>{/if}
+        </details>
+      </section>
     {:else if loading}<div class="analytics-empty" role="status"><RefreshCw class="analytics-spinning" aria-hidden="true" /><strong>正在读取统计快照…</strong></div>
     {:else if !error}<div class="analytics-empty"><Database aria-hidden="true" /><strong>等待工作区数据</strong><span>扫描完成后会显示统计结果。</span></div>{/if}
   </div>

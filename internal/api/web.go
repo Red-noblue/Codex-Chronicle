@@ -51,9 +51,16 @@ func WithWebRoot(next http.Handler, root string) (http.Handler, error) {
 		candidate := filepath.Join(abs, filepath.FromSlash(relative))
 		candidateInfo, statErr := os.Stat(candidate)
 		if statErr == nil && candidateInfo.Mode().IsRegular() {
+			// 带哈希的构建资源可以由浏览器缓存；入口文件必须每次重新校验，避免更新后仍显示旧版本。
+			if filepath.Base(candidate) == "index.html" {
+				writer.Header().Set("Cache-Control", "no-store")
+			} else {
+				writer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
 			files.ServeHTTP(writer, request)
 			return
 		}
+		writer.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(writer, request, indexPath)
 	}), nil
 }

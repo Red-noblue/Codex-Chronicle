@@ -133,3 +133,12 @@
   .analytics-chart { grid-auto-columns: minmax(12px, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .analytics-spinning { animation: none; } }
+
+/* 中文说明：增强统计的月度趋势、Top 会话和可回收空间采用紧凑只读布局。 */
+.analytics-mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.analytics-mini-grid > div { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 10px; }
+.analytics-mini-grid span, .analytics-mini-grid small { color: var(--text-muted); }
+.analytics-mini-grid strong { font-size: 1.15rem; }
+.analytics-top-session { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+.analytics-top-session span { color: var(--text-muted); white-space: nowrap; }
+@media (max-width: 700px) { .analytics-mini-grid { grid-template-columns: 1fr; } .analytics-top-session { display: grid; } }

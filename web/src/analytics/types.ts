@@ -13,9 +13,12 @@ export type AnalyticsReport = {
   message_count: number;
   turn_count: number;
   daily: DailyUsage[];
+  monthly?: DailyUsage[];
   models?: NamedCount[];
   projects?: NamedCount[];
   statuses?: NamedCount[];
+  largest_sessions?: NamedCount[];
+  recoverable_storage_bytes?: number;
   filtered?: boolean;
   stale?: boolean;
   snapshot_status?: string;

@@ -21,6 +21,7 @@ import (
 	"codex-chronicle.local/internal/compat"
 	"codex-chronicle.local/internal/compat/authorizedlive"
 	"codex-chronicle.local/internal/desktop"
+	"codex-chronicle.local/internal/mcp"
 	"codex-chronicle.local/internal/pathpicker"
 	"codex-chronicle.local/internal/platform"
 	resourcepkg "codex-chronicle.local/internal/resource"
@@ -36,6 +37,14 @@ var version = "0.0.0-dev"
 var githubOAuthClientID = "Ov23liLNhUPunXpkx5f0"
 
 func main() {
+	// mcp 子命令使用独立 stdio 协议，不启动 HTTP 监听器。
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		if err := mcp.RunWithVersion(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, version); err != nil {
+			log.Print(err)
+			os.Exit(2)
+		}
+		return
+	}
 	desktopStateDir := flag.String("desktop-state-dir", "", "安装版私有实例目录；由桌面启动器设置")
 	desktopStartPaused := flag.Bool("desktop-start-paused", false, "安装器启动候选版本，确认前只开放私有控制通道和健康检查")
 	desktopAutoPort := flag.Bool("desktop-auto-port", false, "启动器专用：首选端口被占用时自动绑定本机空闲端口")
