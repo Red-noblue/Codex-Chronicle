@@ -28,7 +28,7 @@ export function createWorkspaceController(apiFetch: typeof fetch, options: {
 
   async function loadWorkspaces(preserveMessage = false) {
     try {
-      const response = await apiFetch('/api/v1/state.workspaces');
+      const response = await apiFetch('/api/v1/workspaces');
       if (!response.ok) throw new Error(`读取工作区失败（HTTP ${response.status}）`);
       const body = (await response.json()) as WorkspaceResponse;
       state.workspaces = body.workspaces ?? [];
@@ -57,7 +57,7 @@ export function createWorkspaceController(apiFetch: typeof fetch, options: {
     state.workspaceDiscoveryLoading = true;
     state.workspaceDiscoveryMessage = '';
     try {
-      const response = await apiFetch('/api/v1/state.workspaces/discovery');
+      const response = await apiFetch('/api/v1/workspaces/discovery');
       if (response.status === 404) throw new Error('此服务版本尚不支持自动识别，请更新并重启服务，或手动添加目录。');
       if (!response.ok) throw new Error(`识别 Codex 目录失败（HTTP ${response.status}）`);
       const body = await response.json() as { candidates: CodexHomeCandidate[] };
@@ -84,7 +84,7 @@ export function createWorkspaceController(apiFetch: typeof fetch, options: {
     state.workspaceLoading = true;
     state.workspaceMessage = '';
     try {
-      const response = await apiFetch('/api/v1/state.workspaces', {
+      const response = await apiFetch('/api/v1/workspaces', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: candidate?.name ?? state.workspaceName.trim(), root, archive_db: candidate ? '' : state.workspaceArchiveDB.trim() })
       });
@@ -108,10 +108,10 @@ export function createWorkspaceController(apiFetch: typeof fetch, options: {
     try {
       // 当前页与新页面默认值已分离；移除旧默认项前，明确采用本页正在查看的另一个源作为新默认。
       if (id === state.workspaceDefaultID && state.currentWorkspace && state.currentWorkspace.id !== id) {
-        const selected = await apiFetch(`/api/v1/state.workspaces/${encodeURIComponent(state.currentWorkspace.id)}/select`, { method: 'POST' });
+        const selected = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(state.currentWorkspace.id)}/select`, { method: 'POST' });
         if (!selected.ok) throw new Error('无法更新新页面默认工作区，请稍后重试');
       }
-      const response = await apiFetch(`/api/v1/state.workspaces/${encodeURIComponent(id)}/remove`, { method: 'DELETE' });
+      const response = await apiFetch(`/api/v1/workspaces/${encodeURIComponent(id)}/remove`, { method: 'DELETE' });
       const body = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(body.error || `移除工作区失败（HTTP ${response.status}）`);
       await loadWorkspaces();

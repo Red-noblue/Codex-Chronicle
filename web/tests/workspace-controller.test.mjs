@@ -69,7 +69,7 @@ test('添加已识别目录按原载荷创建并选择工作区', async () => {
     }, { async selectWorkspace(...args) { selected.push(args); } });
     c.state.workspacePersisted = true;
     await c.addWorkspace(candidate);
-    assert.deepEqual(calls, [['/api/v1/state.workspaces', { name: candidate.name, root: candidate.root, archive_db: '' }]]);
+    assert.deepEqual(calls, [['/api/v1/workspaces', { name: candidate.name, root: candidate.root, archive_db: '' }]]);
     assert.deepEqual(selected, [['new-workspace', true]]);
     assert.equal(c.state.workspaceLoading, false);
   } finally { globalThis.window = original; }
@@ -90,10 +90,10 @@ test('移除旧默认项前先将当前工作区设为新默认', async () => {
     c.state.currentWorkspace = { id: 'w2', root: '/fixture/two' };
     await c.removeWorkspace('w1');
     assert.deepEqual(calls, [
-      ['/api/v1/state.workspaces/w2/select', 'POST'],
-      ['/api/v1/state.workspaces/w1/remove', 'DELETE'],
-      ['/api/v1/state.workspaces', 'GET'],
-      ['/api/v1/state.workspaces/discovery', 'GET']
+      ['/api/v1/workspaces/w2/select', 'POST'],
+      ['/api/v1/workspaces/w1/remove', 'DELETE'],
+      ['/api/v1/workspaces', 'GET'],
+      ['/api/v1/workspaces/discovery', 'GET']
     ]);
   } finally { globalThis.window = original; }
 });
