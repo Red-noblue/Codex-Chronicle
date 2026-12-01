@@ -89,6 +89,105 @@ func TestConversationAnnotationAPI(t *testing.T) {
 	if fullText.Code != http.StatusOK || !strings.Contains(fullText.Body.String(), id) {
 		t.Fatalf("full-text and annotation filters did not compose: %d %s", fullText.Code, fullText.Body.String())
 	}
+	filterHandler, marked, unmarked := annotationFilterFixture(t)
+	filtered = productivityRequest(t, filterHandler, http.MethodGet, "/api/v1/conversations?favorite=true&tag=%E5%9B%9E%E5%BD%92", "")
+	if filtered.Code != http.StatusOK || !strings.Contains(filtered.Body.String(), marked) || strings.Contains(filtered.Body.String(), unmarked) {
+		t.Fatalf("组合标注筛选未排除未标注会话: marked=%v unmarked=%v body=%s", strings.Contains(filtered.Body.String(), marked), strings.Contains(filtered.Body.String(), unmarked), filtered.Body.String())
+	}
+}
+
+func annotationFilterFixture(t *testing.T) (http.Handler, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	for _, item := range []struct {
+		name string
+		id   string
+	}{
+		{name: "rollout-a.jsonl", id: "filter-marked"},
+		{name: "rollout-b.jsonl", id: "filter-unmarked"},
+	} {
+		content := "{\"timestamp\":\"2026-11-01T00:00:00Z\",\"type\":\"session_meta\",\"payload\":{\"id\":\"" + item.id + "\",\"cwd\":\"/fixture/project\"}}\n" +
+			"{\"timestamp\":\"2026-11-01T00:01:00Z\",\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"筛选测试\"}]}}\n"
+		if err := os.WriteFile(filepath.Join(root, item.name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archive, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "archive.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServerWithStore(root, archive)
+	t.Cleanup(func() { server.Close(); _ = archive.Close() })
+	ids := apiConversationIDs(t, server.Handler())
+	if len(ids) != 2 {
+		t.Fatalf("期望两个筛选测试会话，实际 %d", len(ids))
+	}
+	handler := workspaceTestHandler(server)
+	put := productivityRequest(t, handler, http.MethodPut, "/api/v1/conversations/"+ids[0]+"/annotation", `{"favorite":true,"tags":["回归"],"note":""}`)
+	if put.Code != http.StatusOK {
+		t.Fatalf("写入筛选测试标注失败: %d %s", put.Code, put.Body.String())
+	}
+	return handler, ids[0], ids[1]
+}
+
+func TestConversationAnnotationAPIInitializesArchiveForWorkspaceWithoutArchiveDB(t *testing.T) {
+	root := t.TempDir()
+	server := NewServerWithStore(root, nil)
+	defer server.Close()
+	if err := server.configureWorkspaceStore(t.Context(), filepath.Join(t.TempDir(), "workspaces.json")); err != nil {
+		t.Fatal(err)
+	}
+	workspaceRoot := t.TempDir()
+	content := "{\"type\":\"session_meta\",\"payload\":{\"id\":\"workspace-annotation\"}}\n" +
+		"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"工作区标注\"}]}}\n"
+	if err := os.WriteFile(filepath.Join(workspaceRoot, "rollout.jsonl"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]string{"root": workspaceRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := workspaceTestHandler(server)
+	added := productivityRequest(t, handler, http.MethodPost, "/api/v1/workspaces", string(body))
+	if added.Code != http.StatusCreated {
+		t.Fatalf("新增工作区失败: status=%d body=%s", added.Code, added.Body.String())
+	}
+	var result struct {
+		Workspace struct {
+			ID        string `json:"id"`
+			ArchiveDB string `json:"archive_db"`
+		} `json:"workspace"`
+	}
+	if err := json.Unmarshal(added.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Workspace.ID == "" || result.Workspace.ArchiveDB == "" {
+		t.Fatalf("新增工作区未分配 archive.db: %s", added.Body.String())
+	}
+	if _, err := os.Stat(result.Workspace.ArchiveDB); err != nil {
+		t.Fatalf("新增工作区未创建 archive.db: %v", err)
+	}
+	selected := productivityRequest(t, handler, http.MethodPost, "/api/v1/workspaces/"+result.Workspace.ID+"/select", "")
+	if selected.Code != http.StatusOK {
+		t.Fatalf("切换工作区失败: status=%d body=%s", selected.Code, selected.Body.String())
+	}
+	ids := apiConversationIDs(t, handler)
+	if len(ids) != 1 {
+		t.Fatalf("期望一个工作区会话，实际 %d", len(ids))
+	}
+	path := "/api/v1/conversations/" + ids[0] + "/annotation"
+	put := productivityRequest(t, handler, http.MethodPut, path, `{"favorite":true,"tags":["工作区"],"note":"保留"}`)
+	if put.Code != http.StatusOK {
+		t.Fatalf("新增工作区不能保存标注: status=%d body=%s", put.Code, put.Body.String())
+	}
+	read := productivityRequest(t, handler, http.MethodGet, path, "")
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), "工作区") {
+		t.Fatalf("新增工作区不能读取标注: status=%d body=%s", read.Code, read.Body.String())
+	}
+	batch := apiJSON(t, handler, http.MethodGet, "/api/v1/conversation-annotations?ids="+ids[0], "")
+	if batch.Code != http.StatusOK || !strings.Contains(batch.Body.String(), ids[0]) {
+		t.Fatalf("新增工作区批量读取标注失败: status=%d body=%s", batch.Code, batch.Body.String())
+	}
 }
 
 func TestConversationExportPreviewAPI(t *testing.T) {

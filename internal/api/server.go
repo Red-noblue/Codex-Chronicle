@@ -546,7 +546,7 @@ func (s *Server) addWorkspace(ctx context.Context, definition workspacepkg.Defin
 		return workspacepkg.Definition{}, fmt.Errorf("尚未配置持久化工作区注册表")
 	}
 	registry := cloneWorkspaceRegistry(s.workspaceReg)
-	item, err := workspacepkg.Add(ctx, &registry, definition)
+	item, err := s.addWorkspaceDefinition(ctx, &registry, definition)
 	if err != nil {
 		return workspacepkg.Definition{}, err
 	}
