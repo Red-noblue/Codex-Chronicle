@@ -61,6 +61,8 @@ type conversationFilter struct {
 	MaxBytes       int64
 	HasDiagnostics *bool
 	NeedsAttention bool
+	Favorite       *bool
+	Tag            string
 }
 
 func parseConversationFilter(values url.Values, prefix string) (conversationFilter, error) {
@@ -123,6 +125,17 @@ func parseConversationFilter(values url.Values, prefix string) (conversationFilt
 		if err != nil {
 			return filter, fmt.Errorf("attention 参数必须是 true 或 false")
 		}
+	}
+	if raw := strings.TrimSpace(values.Get(prefix + "favorite")); raw != "" {
+		value, parseErr := strconv.ParseBool(raw)
+		if parseErr != nil {
+			return filter, fmt.Errorf("favorite 参数必须是 true 或 false")
+		}
+		filter.Favorite = &value
+	}
+	filter.Tag = strings.TrimSpace(values.Get(prefix + "tag"))
+	if len([]rune(filter.Tag)) > 40 || strings.ContainsAny(filter.Tag, "\r\n\x00") {
+		return filter, fmt.Errorf("tag 参数无效或超过 40 个字符")
 	}
 	return filter, nil
 }

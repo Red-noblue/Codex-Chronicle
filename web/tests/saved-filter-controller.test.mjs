@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { effect_root } from 'svelte/internal/client';
 import { loadSourceModule } from './source-module.mjs';
 const { createSavedFilterController } = await loadSourceModule('../src/sessions/saved-filter-controller.svelte.ts');
-const filters = { search: '', searchScope: '', status: '全部状态', query: '', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '' };
+const filters = { search: '', searchScope: '', status: '全部状态', query: '', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '', favorite: '', tag: '' };
 
 test('已保存视图从偏好恢复，按工作区新增、描述和删除', () => {
   const writes = [];
@@ -17,8 +17,10 @@ test('已保存视图从偏好恢复，按工作区新增、描述和删除', ()
     assert.equal(controller.filtersForScope('second').length, 0);
     assert.equal(controller.describe(controller.filtersForScope('first')[0]), '项目：/work/app');
     controller.state.savedFilterName = '按标题筛选';
-    controller.save('second', { ...filters, search: '计划', cwd: '/fixture/project', from: '2026-11-01' });
+    controller.save('second', { ...filters, search: '计划', favorite: 'true', tag: '发布', cwd: '/fixture/project', from: '2026-11-01' });
     assert.equal(controller.filtersForScope('second')[0].name, '按标题筛选');
+    assert.equal(controller.filtersForScope('second')[0].filters.favorite, 'true');
+    assert.equal(controller.filtersForScope('second')[0].filters.tag, '发布');
     assert.equal(controller.filtersForScope('second')[0].filters.cwd, '/fixture/project');
     assert.equal(controller.filtersForScope('second')[0].filters.from, '2026-11-01');
     assert.equal(controller.filtersForScope('first').length, 1);

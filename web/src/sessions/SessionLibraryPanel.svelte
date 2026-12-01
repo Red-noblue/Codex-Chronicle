@@ -2,7 +2,7 @@
 <script lang="ts">
   import { ChevronRight, FolderOpen, Inbox, ListFilter, LoaderCircle, MessagesSquare, PanelLeft, RefreshCw, Search, TriangleAlert, X } from '@lucide/svelte';
   import SearchScopeControl from './SearchScopeControl.svelte';
-  import type { ConversationSummary, InventoryReport, SearchHit, BatchOperationPreview, SavedFilter, SearchMatchOrigin } from './models';
+  import type { ConversationSummary, ConversationAnnotation, InventoryReport, SearchHit, BatchOperationPreview, SavedFilter, SearchMatchOrigin } from './models';
   import type { ExecutionTask } from './execution';
   import type { FilterSnapshot, SearchScope } from './view-state';
   export let report: InventoryReport | null;
@@ -46,6 +46,7 @@
   export let liveModeLabel: string;
   export let selectedConversation: ConversationSummary | null;
   export let selectedConversationIDs: Set<string>;
+  export let annotations: Record<string, ConversationAnnotation> = {};
   export let selectedConversationCount: number;
   export let allLoadedConversationsSelected: boolean;
   export let batchOperationLoading: boolean;
@@ -75,6 +76,7 @@
   export let onRestoreBatchSelection: () => void;
   export let onSetCompactPane: (pane:'workspace'|'sessions'|'detail')=>void;
   export let onOpenBatch: () => void;
+  export let onExportSelected: () => void;
   export let onClearExecutionResult: () => void;
   export let onOpenPending: () => void;
   export let onOpenConversation: (conversation:ConversationSummary)=>void;
@@ -117,7 +119,7 @@
       {/if}
       <div class="library-selection-bar" class:has-selection={selectedConversationCount > 0}>
         <label title="仅选择当前筛选中已载入的会话"><input type="checkbox" checked={allLoadedConversationsSelected} indeterminate={selectedConversationCount > 0 && !allLoadedConversationsSelected} disabled={!displayedConversations.length || batchOperationLoading} on:change={(event) => event.currentTarget.checked ? onSelectLoaded() : onClearSelection()} aria-label="选择当前已载入会话" /><span>{selectedConversationCount ? `已选 ${selectedConversationCount} 项` : '选择已载入'}</span></label>
-        {#if selectedConversationCount}<button type="button" class="library-text-button" on:click={onClearSelection}>取消选择</button><button type="button" class="library-text-button library-batch-open" on:click={() => onOpenBatch()}>批量处理<ChevronRight aria-hidden="true" /></button>{:else if latestBatchReview?.preview.items.length}<button type="button" class="library-text-button library-batch-open" on:click={onRestoreBatchSelection}>恢复{latestBatchReview.selection_origin === 'reconstructed_from_report' ? '待核对' : '最近预览的'} {latestBatchReview.preview.items.length} 项<ChevronRight aria-hidden="true" /></button>{:else if summaryTask || batchOperationPreview || batchOperationMessage}<button type="button" class="library-text-button library-batch-open" on:click={() => onOpenBatch()}>{summaryTask ? `摘要 ${summaryTask.completed}/${summaryTask.requested}` : '查看处理结果'}<ChevronRight aria-hidden="true" /></button>{/if}
+        {#if selectedConversationCount}<button type="button" class="library-text-button" on:click={onClearSelection}>取消选择</button><button type="button" class="library-text-button" aria-label={`导出已选 ${selectedConversationCount} 个会话`} on:click={onExportSelected}>导出 {selectedConversationCount} 项</button><button type="button" class="library-text-button library-batch-open" on:click={() => onOpenBatch()}>批量处理<ChevronRight aria-hidden="true" /></button>{:else if latestBatchReview?.preview.items.length}<button type="button" class="library-text-button library-batch-open" on:click={onRestoreBatchSelection}>恢复{latestBatchReview.selection_origin === 'reconstructed_from_report' ? '待核对' : '最近预览的'} {latestBatchReview.preview.items.length} 项<ChevronRight aria-hidden="true" /></button>{:else if summaryTask || batchOperationPreview || batchOperationMessage}<button type="button" class="library-text-button library-batch-open" on:click={() => onOpenBatch()}>{summaryTask ? `摘要 ${summaryTask.completed}/${summaryTask.requested}` : '查看处理结果'}<ChevronRight aria-hidden="true" /></button>{/if}
       </div>
       {#if executionResult && !batchPanelOpen}<div class="operation-outcome" role="status"><span>{executionResultLabel(executionResult)}</span><button type="button" class="library-text-button" on:click={onOpenPending}>查看执行记录</button><button type="button" class="library-icon-button" aria-label="关闭处理结果" on:click={() => onClearExecutionResult()}><X aria-hidden="true" /></button></div>{/if}
       {#if errorMessage}
@@ -157,7 +159,7 @@
                 {#if conversation.familyHasChildren}<button type="button" class="family-toggle" aria-label={`${conversation.familyExpanded ? '折叠' : '展开'}子代理：${conversation.title}`} aria-expanded={conversation.familyExpanded} on:click={() => onToggleFamily(conversation.id)}><ChevronRight class={conversation.familyExpanded ? 'family-chevron-open' : ''} aria-hidden="true" /></button>{:else}<span class="family-toggle-spacer" aria-hidden="true"></span>{/if}
                 <button class="conversation-row" aria-label={`打开对话：${conversation.title || '未命名对话'}${origin && searchIsApplied ? '，来源：' + searchOriginLabels[origin] : ''}`} aria-keyshortcuts="ArrowUp ArrowDown Enter Space" aria-current={selectedConversation?.id === conversation.id ? 'true' : undefined} on:click={() => onOpenConversation(conversation)}>
                   <div class="conversation-head"><span class="conversation-title" title={conversation.title || '未命名对话'}>{conversation.title || '未命名对话'}</span><time class="library-row-date" datetime={conversation.updated_at} title={formatTime(conversation.updated_at)}>{formatConversationDate(conversation.updated_at)}</time></div>
-                  <div class="conversation-preview">{#if searchIsApplied && searchConversationIDs.has(conversation.id)}<span class="library-hit" class:source-hit={origin === 'source'}>{origin ? searchOriginLabels[origin] : '命中'}</span>{/if}{conversation.first_user_text || conversation.agent_path || (conversation.thread_kind === 'subagent' ? '独立代理线程' : '暂无内容预览')}</div>
+                  <div class="conversation-preview">{#if annotations[conversation.id]?.favorite}<span class="conversation-favorite" aria-label="已收藏" title="已收藏">★</span>{/if}{#each annotations[conversation.id]?.tags ?? [] as tag (tag)}<span class="conversation-tag">{tag}</span>{/each}{#if searchIsApplied && searchConversationIDs.has(conversation.id)}<span class="library-hit" class:source-hit={origin === 'source'}>{origin ? searchOriginLabels[origin] : '命中'}</span>{/if}{conversation.first_user_text || conversation.agent_path || (conversation.thread_kind === 'subagent' ? '独立代理线程' : '暂无内容预览')}</div>
                   <div class="conversation-meta-row">{#if conversation.thread_kind === 'subagent' && !conversation.title?.startsWith('子代理')}<span class="family-label" title={conversation.agent_path || '子代理'}>子代理</span>{/if}{#if conversation.parent_missing}<span class="family-warning">父会话缺失</span>{/if}{#if conversation.descendant_count}<span class="family-label">子代理 {conversation.descendant_count}</span>{/if}<span class="conversation-project" title={conversation.cwd || '未关联项目'}><FolderOpen aria-hidden="true" />{conversation.cwd ? projectLabel(conversation.cwd) : '未关联项目'}</span><span class="library-row-tokens">{formatTokens(conversation.token_usage.total_tokens)} tokens</span><span class="library-row-state" title={statusLabels[conversation.status] ?? conversation.status}><span class={`mini-dot ${conversation.status}`}></span>{statusLabels[conversation.status] ?? conversation.status}</span>{#if conversation.diagnostics?.length}<span class="library-row-risk" title="存在诊断，需要复核"><TriangleAlert aria-hidden="true" /><span class="sr-only">需要复核</span></span>{/if}</div>
                 </button>
               </div>

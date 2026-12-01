@@ -24,6 +24,7 @@ import { projectFamilies } from "./families";
 import { fetchConversationDetail, fetchSourceRange } from "./api";
 import { createSearchController } from "./search-controller.svelte";
 import { createConversationListController } from "./list-controller.svelte";
+import { createConversationAnnotationController } from "./annotation-controller.svelte";
 import { createSavedFilterController } from "./saved-filter-controller.svelte";
 import { createSummaryController } from "./summary-controller.svelte";
 import { createEventsController } from "./events-controller.svelte";
@@ -85,6 +86,8 @@ export function createSessionWorkbench(apiFetch: typeof fetch, options: {
     minBytesFilter: '',
     maxBytesFilter: '',
     diagnosticsFilter: '',
+    favoriteFilter: '',
+    tagFilter: '',
     conversationFiltersOpen: false,
     filterDraft: emptySessionFilters(),
     batchPanelOpen: false,
@@ -140,6 +143,11 @@ const conversationList = createConversationListController(apiFetch, {
     setErrorMessage: value => { state.errorMessage = value; }
   });
 
+const annotations = createConversationAnnotationController(apiFetch, {
+  sourceRoot: () => options.app.currentWorkspace?.root || options.app.report?.root || '',
+  onSaved: reloadSessionResults
+});
+
 const savedFilterController = createSavedFilterController(readPreference, savePreference);
 
 const summaries = createSummaryController(apiFetch);
@@ -148,6 +156,12 @@ const conversationEvents = createEventsController(apiFetch, {
     conversationID: () => state.selectedConversation?.id,
     setErrorMessage: value => { state.errorMessage = value; }
   });
+const exportState = $state({ open: false, ids: [] as string[], title: '导出会话' });
+function openExport(ids: string[]) {
+  exportState.ids = [...new Set(ids)].filter(Boolean);
+  exportState.title = exportState.ids.length === 1 ? '导出当前会话' : `导出 ${exportState.ids.length} 个会话`;
+  exportState.open = true;
+}
 
 const conversationDetails = createDetailController(apiFetch, {
     selectedConversation: () => state.selectedConversation,
@@ -240,6 +254,8 @@ let activeFilterLabels: Array<{ key: keyof FilterSnapshot | 'time' | 'tokens' | 
     { key: 'model', label: state.modelExact ? '精确模型' : '模型', value: state.modelFilter.trim() },
     { key: 'time', label: '时间', value: state.fromFilter || state.toFilter ? `${state.fromFilter || '不限'} – ${state.toFilter || '不限'}` : '' },
     { key: 'diagnostics', label: '诊断', value: state.diagnosticsFilter ? state.diagnosticsFilter === 'true' ? '有诊断' : '无诊断' : '' },
+    { key: 'favorite', label: '收藏', value: state.favoriteFilter === 'true' ? '仅收藏' : state.favoriteFilter === 'false' ? '非收藏' : '' },
+    { key: 'tag', label: '标签', value: state.tagFilter.trim() },
     { key: 'tokens', label: 'tokens', value: state.minTokensFilter || state.maxTokensFilter ? `${state.minTokensFilter || '不限'} – ${state.maxTokensFilter || '不限'}` : '' },
     { key: 'bytes', label: '字节', value: state.minBytesFilter || state.maxBytesFilter ? `${state.minBytesFilter || '不限'} – ${state.maxBytesFilter || '不限'}` : '' }
   ].filter((item) => item.value) as typeof activeFilterLabels);
@@ -301,6 +317,8 @@ function applyFilterSnapshot(filters: FilterSnapshot) {
     state.minBytesFilter = filters.minBytes;
     state.maxBytesFilter = filters.maxBytes;
     state.diagnosticsFilter = filters.diagnostics;
+    state.favoriteFilter = filters.favorite;
+    state.tagFilter = filters.tag;
   }
 
 async function reloadSessionResults() {
@@ -314,6 +332,7 @@ async function reloadSessionResults() {
 
 async function runSearch(value: string, selectFirst = true) {
     await searcher.runSearch(value, selectFirst);
+    await annotations.loadMany(searcher.state.searchItems.map(conversation => conversation.id));
   }
 
 async function removeSessionFilter(key: typeof activeFilterLabels[number]['key']) {
@@ -370,7 +389,9 @@ function currentFilterSnapshot(): FilterSnapshot {
       maxTokens: state.maxTokensFilter,
       minBytes: state.minBytesFilter,
       maxBytes: state.maxBytesFilter,
-      diagnostics: state.diagnosticsFilter
+      diagnostics: state.diagnosticsFilter,
+      favorite: state.favoriteFilter,
+      tag: state.tagFilter
     };
   }
 
@@ -493,6 +514,7 @@ async function loadInventory(preserveOperationMessage = false, autoRefresh = tru
       conversationList.state.conversationTotal = inventory.conversation_total ?? inventory.conversations.length;
       conversationList.state.conversationOffset = 0;
       state.selectedConversation = null;
+      void annotations.select(undefined);
       summaries.clearWorkspace();
       conversationDetails.resetConversationDetail();
       state.selectedAssets = [];
@@ -573,6 +595,7 @@ async function activateConversation(conversation: ConversationSummary, resolvedD
     state.readerLocation = null;
     conversationEvents.reset();
     state.selectedConversation = conversation;
+    void annotations.select(conversation.id);
     state.errorMessage = '';
     state.routeConversationLoading = false;
     state.routeConversationError = '';
@@ -714,6 +737,7 @@ async function restoreAfterListLoad(loadedItems: ConversationSummary[], requeste
     state.routeConversationLoading = Boolean(requestedID);
     state.routeConversationError = '';
     state.selectedConversation = requestedID ? loadedItems.find((item) => item.id === requestedID) ?? null : loadedItems[0] ?? null;
+    void annotations.select(state.selectedConversation?.id);
     summaries.selectConversation(state.selectedConversation);
     conversationDetails.resetConversationDetail();
     state.selectedAssets = [];
@@ -731,6 +755,7 @@ async function restoreAfterListLoad(loadedItems: ConversationSummary[], requeste
 
 async function loadConversations(reset = true, preserveView = false) {
     await conversationList.loadConversations(reset, preserveView);
+    await annotations.loadMany(conversations.map(conversation => conversation.id));
   }
 
 async function loadMoreConversations() {
@@ -933,7 +958,7 @@ async function refreshExecutionInventory(root: string, taskID: string) {
   }
 
 async function stopExecutionTask(task: ExecutionTask) { await executions.stopExecutionTask(task); }
-  return { state, pending, searcher, conversationList, savedFilterController, summaries, conversationEvents, conversationDetails, operationPreviews, selectionController, executions, savedFilterScope, moveConversationSelection, openConversationFilters, applyFilterSnapshot, reloadSessionResults, removeSessionFilter, copyText, currentFilterSnapshot, saveCurrentFilter, applySavedFilter, deleteSavedFilter, openConversationFromWorkspace, drillIntoAnalytics, openAnalyticsConversations, loadSearchCoverage, applySourcePolicy, loadRemoteCapabilities, loadInventory, refreshInventory, firstAsset, chooseConversation, toggleFamily, openRelatedConversation, activateConversation, restoreConversationFromRoute, showTechnicalDetails, showReadingDetails, toggleConversationSelection, selectLoadedConversations, clearConversationSelection, restoreConversationSelection, loadLatestBatchReview, restoreLatestBatchSelection, copySelectedConversationIDs, reconcileExecutionSelection, reconcileRemovedConversationRows, restoreAfterListLoad, loadConversations, loadMoreConversations, loadConversationDetail, loadConversationSummary, requestBatchSummary, setStatusFilter, applyConversationFilters, clearConversationFilters, clearSearch, submitSearch, runSearch, changeSearchScope, onConversationScroll, setOperationOption, effectiveOperationOptions, operationSummary, invalidateOperationPreview, invalidateBatchOperationPreview, chooseAsset, openSearchHit, openReaderEvidence, loadPreview, refreshImpactLibrary, loadImpactPreview, executeOperation, loadBatchOperationPreview, executeBatchOperation, cancelExecutionConfirmation, beginExecutionConfirmation, requestExecutionConfirmation, submitExecutionConfirmation, loadExecutionTasks, refreshExecutionInventory, stopExecutionTask,
+  return { state, pending, searcher, conversationList, annotations, exportState, openExport, savedFilterController, summaries, conversationEvents, conversationDetails, operationPreviews, selectionController, executions, savedFilterScope, moveConversationSelection, openConversationFilters, applyFilterSnapshot, reloadSessionResults, removeSessionFilter, copyText, currentFilterSnapshot, saveCurrentFilter, applySavedFilter, deleteSavedFilter, openConversationFromWorkspace, drillIntoAnalytics, openAnalyticsConversations, loadSearchCoverage, applySourcePolicy, loadRemoteCapabilities, loadInventory, refreshInventory, firstAsset, chooseConversation, toggleFamily, openRelatedConversation, activateConversation, restoreConversationFromRoute, showTechnicalDetails, showReadingDetails, toggleConversationSelection, selectLoadedConversations, clearConversationSelection, restoreConversationSelection, loadLatestBatchReview, restoreLatestBatchSelection, copySelectedConversationIDs, reconcileExecutionSelection, reconcileRemovedConversationRows, restoreAfterListLoad, loadConversations, loadMoreConversations, loadConversationDetail, loadConversationSummary, requestBatchSummary, setStatusFilter, applyConversationFilters, clearConversationFilters, clearSearch, submitSearch, runSearch, changeSearchScope, onConversationScroll, setOperationOption, effectiveOperationOptions, operationSummary, invalidateOperationPreview, invalidateBatchOperationPreview, chooseAsset, openSearchHit, openReaderEvidence, loadPreview, refreshImpactLibrary, loadImpactPreview, executeOperation, loadBatchOperationPreview, executeBatchOperation, cancelExecutionConfirmation, beginExecutionConfirmation, requestExecutionConfirmation, submitExecutionConfirmation, loadExecutionTasks, refreshExecutionInventory, stopExecutionTask,
     get conversations() { return conversations; },
     get technicalEvents() { return technicalEvents; },
     get recentConversations() { return recentConversations; },

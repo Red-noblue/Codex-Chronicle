@@ -5,13 +5,15 @@
   export let title: string;
   export let description = '';
   let dialog: HTMLDialogElement;
+  let previousFocus: HTMLElement | null = null;
 
   $: if (dialog) {
     if (open && !dialog.open) {
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
       dialog.querySelector<HTMLButtonElement>('.library-drawer-heading button')?.focus();
     }
-    else if (!open && dialog.open) dialog.close();
+    else if (!open && dialog.open) { dialog.close(); previousFocus?.focus(); previousFocus = null; }
   }
 </script>
 

@@ -25,7 +25,7 @@ import (
 
 const (
 	initialSchemaVersion = 1
-	currentSchemaVersion = 9
+	currentSchemaVersion = 10
 )
 
 // MigrationPreflight 是 archive.db 的只读迁移预检结果；它不会执行迁移或创建旁路文件。
@@ -497,6 +497,9 @@ func (s *Store) syncInventory(ctx context.Context, report domain.InventoryReport
 		if _, err := tx.ExecContext(ctx, "DELETE FROM conversations WHERE workspace_id = ? AND last_seen_run_id <> ?", workspaceID, runID); err != nil {
 			return SyncResult{}, fmt.Errorf("清理已消失对话失败: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_annotations WHERE workspace_id=? AND conversation_id NOT IN (SELECT id FROM conversations WHERE workspace_id=?)`, workspaceID, workspaceID); err != nil {
+			return SyncResult{}, fmt.Errorf("清理已消失会话的收藏和标签失败: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return SyncResult{}, fmt.Errorf("提交 inventory 事务失败: %w", err)
@@ -603,6 +606,9 @@ func (s *Store) RemoveConversationDerived(ctx context.Context, root, conversatio
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_assets WHERE conversation_id = ?`, conversationID); err != nil {
 		return fmt.Errorf("删除对话资产关系失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_annotations WHERE workspace_id = ? AND conversation_id = ?`, workspaceID, conversationID); err != nil {
+		return fmt.Errorf("删除会话收藏和标签失败: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ? AND workspace_id = ?`, conversationID, workspaceID); err != nil {
 		return fmt.Errorf("删除对话派生摘要失败: %w", err)
@@ -1192,6 +1198,28 @@ func (s *Store) migrate(ctx context.Context) error {
 			updated_at TEXT NOT NULL);
 			INSERT INTO schema_migrations(version, applied_at) VALUES(9, ?);`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 			return fmt.Errorf("创建阅读导航缓存失败: %w", err)
+		}
+	}
+	if version < 10 {
+		if _, err := tx.ExecContext(ctx, `
+			CREATE TABLE IF NOT EXISTS conversation_annotations (
+				workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+				conversation_id TEXT NOT NULL,
+				favorite INTEGER NOT NULL DEFAULT 0 CHECK(favorite IN (0, 1)),
+				note TEXT NOT NULL DEFAULT '',
+				updated_at TEXT NOT NULL,
+				PRIMARY KEY(workspace_id, conversation_id)
+			);
+			CREATE TABLE IF NOT EXISTS conversation_tags (
+				workspace_id TEXT NOT NULL,
+				conversation_id TEXT NOT NULL,
+				tag TEXT COLLATE NOCASE NOT NULL,
+				PRIMARY KEY(workspace_id, conversation_id, tag),
+				FOREIGN KEY(workspace_id, conversation_id) REFERENCES conversation_annotations(workspace_id, conversation_id) ON DELETE CASCADE
+			);
+			CREATE INDEX IF NOT EXISTS conversation_tags_lookup_idx ON conversation_tags(workspace_id, tag COLLATE NOCASE);
+			INSERT INTO schema_migrations(version, applied_at) VALUES(10, ?);`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			return fmt.Errorf("创建会话收藏与标签 schema 失败: %w", err)
 		}
 	}
 	// 每次打开都幂等补齐关键索引，兼容旧版本曾手动删除迁移记录的数据库。

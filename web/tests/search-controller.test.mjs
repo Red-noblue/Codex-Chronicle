@@ -30,7 +30,7 @@ function searchResponse(events, status = 200, contentType = 'application/x-ndjso
 function options(extra = {}) {
   return {
     sourceRoot: () => '/workspace',
-    currentFilterSnapshot: () => ({ search: '', searchScope: '', status: '全部状态', query: '', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '' }),
+    currentFilterSnapshot: () => ({ search: '', searchScope: '', status: '全部状态', query: '', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '', favorite: '', tag: '' }),
     searchScope: () => '', executionTasks: () => [], selectedConversationID: () => undefined,
     resetListScroll() {}, activateConversation() {}, setSessionPane() {}, ...extra
   };

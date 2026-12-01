@@ -733,6 +733,8 @@ func (s *Server) Handler() http.Handler {
 	register("/api/v1/cleanup/recover", (*Server).cleanupRecoverHandler)
 	register("/api/v1/activity", (*Server).activityHandler)
 	register("/api/v1/conversations", (*Server).conversationsHandler)
+	register("/api/v1/conversations/export/preview", (*Server).conversationExportPreviewHandler)
+	register("/api/v1/conversation-annotations", (*Server).conversationAnnotationsHandler)
 	register("/api/v1/conversations/", (*Server).conversationDetailHandler)
 	register("/api/v1/summaries", (*Server).summariesHandler)
 	register("/api/v1/summaries/", (*Server).summaryTaskHandler)

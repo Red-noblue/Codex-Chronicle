@@ -34,9 +34,14 @@ func (s *Server) conversationsHandler(writer http.ResponseWriter, request *http.
 		return
 	}
 	fileSizes := fileSizeMap(report.report.Files)
+	annotationIDs, annotationErr := s.annotationFilterIDs(request.Context(), report.report.Root, report.report.Conversations, conversationFilter)
+	if annotationErr != nil {
+		writeError(writer, http.StatusServiceUnavailable, annotationErr.Error())
+		return
+	}
 	items := make([]domain.ConversationSummary, 0, len(report.report.Conversations))
 	for _, conversation := range report.report.Conversations {
-		if !conversationMatchesFilter(conversation, conversationFilter, fileSizes) {
+		if !annotationIDs[conversation.ID] || !conversationMatchesFilter(conversation, conversationFilter, fileSizes) {
 			continue
 		}
 		items = append(items, conversation)
@@ -66,6 +71,10 @@ func (s *Server) conversationsHandler(writer http.ResponseWriter, request *http.
 func (s *Server) conversationDetailHandler(writer http.ResponseWriter, request *http.Request) {
 	suffix := strings.TrimPrefix(request.URL.Path, "/api/v1/conversations/")
 	parts := strings.Split(strings.Trim(suffix, "/"), "/")
+	if len(parts) == 2 && parts[1] == "annotation" {
+		s.conversationAnnotationHandler(writer, request, parts[0])
+		return
+	}
 	if request.Method != http.MethodGet {
 		writeError(writer, http.StatusMethodNotAllowed, "只支持 GET")
 		return

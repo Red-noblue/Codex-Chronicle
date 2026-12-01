@@ -15,7 +15,9 @@ export function appendConversationFilters(query: URLSearchParams, filters: Filte
     max_tokens: filters.maxTokens,
     min_bytes: filters.minBytes,
     max_bytes: filters.maxBytes,
-    has_diagnostics: filters.diagnostics
+    has_diagnostics: filters.diagnostics,
+    favorite: filters.favorite,
+    tag: filters.tag
   };
   for (const [key, value] of Object.entries(values)) if (typeof value === 'string' && value.trim()) query.set(prefix + key, value.trim());
 }

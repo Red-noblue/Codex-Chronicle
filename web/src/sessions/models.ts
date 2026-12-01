@@ -92,6 +92,13 @@ export type SavedFilter = {
     name: string;
     filters: FilterSnapshot;
   };
+export type ConversationAnnotation = {
+  conversation_id: string;
+  favorite: boolean;
+  tags: string[];
+  note: string;
+  updated_at?: string;
+};
 export type InventoryReport = {
     root: string;
     read_only: boolean;

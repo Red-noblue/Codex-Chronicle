@@ -2,9 +2,17 @@
 <script lang="ts">
   import { ArrowLeft, ChevronRight, FolderOpen, ShieldCheck } from '@lucide/svelte';
   import ConversationReader from './ConversationReader.svelte';
-  import type { ConversationSummary, FileInventory, ConversationAssetGraph, AssetGraphNode, ConversationEvent, ActivityResponse, SearchHit, ConversationSummaryResult, ProjectRelationReport } from './models';
+  import type { ConversationAnnotation, ConversationSummary, FileInventory, ConversationAssetGraph, AssetGraphNode, ConversationEvent, ActivityResponse, SearchHit, ConversationSummaryResult, ProjectRelationReport } from './models';
   import type { ReaderLocation, ReaderEvent } from './reader-state';
   export let selectedConversation: ConversationSummary | null;
+  export let annotationDraftFavorite: boolean;
+  export let annotationDraftTags: string;
+  export let annotationDraftNote: string;
+  export let annotationLoading: boolean;
+  export let annotationSaving: boolean;
+  export let annotationMessage: string;
+  export let onSaveAnnotation: (conversationID: string) => Promise<unknown>;
+  export let onExportConversation: (conversationID: string) => void;
   export let selectedAssets: FileInventory[];
   export let selectedAsset: FileInventory | null;
   export let reportRoot: string;
@@ -79,7 +87,7 @@
 </script>
 
     <aside class="detail-column panel" class:detail-reading={detailView === 'reading'} class:detail-technical={detailView === 'technical'}>
-      <div class="panel-heading library-reader-toolbar"><span>对话详情</span><button type="button" class="library-text-button" disabled={!selectedConversation} title="归档或删除前查看影响并确认" on:click={() => onReview()}><ShieldCheck aria-hidden="true" />归档与删除</button></div>
+      <div class="panel-heading library-reader-toolbar"><span>对话详情</span>{#if selectedConversation}<button type="button" class="library-text-button" aria-label="导出当前会话" on:click={() => onExportConversation(selectedConversation!.id)}>导出</button>{/if}<button type="button" class="library-text-button" disabled={!selectedConversation} title="归档或删除前查看影响并确认" on:click={() => onReview()}><ShieldCheck aria-hidden="true" />归档与删除</button></div>
       {#if selectedConversation}
         {#key `${reportRoot || ''}:${selectedConversation.id}`}
         <div class="detail-content">
@@ -91,6 +99,12 @@
             <button type="button" class="library-icon-button library-reader-back" aria-label="返回对话列表" on:click={onBack}><ArrowLeft aria-hidden="true" /></button>
           </div>
           <div class="library-reader-meta"><span class={`status-pill ${selectedConversation.status}`}>{statusLabels[selectedConversation.status] ?? selectedConversation.status}</span><span class="library-reader-project" title={selectedConversation.cwd || '未关联项目'}><FolderOpen aria-hidden="true" />{selectedConversation.cwd ? projectLabel(selectedConversation.cwd) : '未关联项目'}</span><span>{formatTokens(selectedConversation.token_usage.total_tokens)} tokens</span><span>{selectedConversation.user_messages} 条提问</span></div>
+          <details class="conversation-annotation"><summary>收藏、标签与备注</summary><form on:submit|preventDefault={() => onSaveAnnotation(selectedConversation!.id)}>
+            <label class="annotation-favorite"><input type="checkbox" bind:checked={annotationDraftFavorite} disabled={annotationLoading || annotationSaving} />收藏此会话</label>
+            <label>标签<input bind:value={annotationDraftTags} maxlength="200" placeholder="多个标签用逗号分隔，例如：发布、复查" disabled={annotationLoading || annotationSaving} /></label>
+            <label>备注<textarea bind:value={annotationDraftNote} maxlength="10000" rows="3" placeholder="仅保存在本项目 archive.db" disabled={annotationLoading || annotationSaving}></textarea></label>
+            <div class="annotation-actions"><span role="status">{annotationLoading ? '正在读取标注…' : annotationMessage}</span><button class="secondary-button" type="submit" disabled={annotationLoading || annotationSaving}>{annotationSaving ? '保存中…' : '保存到 archive.db'}</button></div>
+          </form></details>
           {#if detailView === 'technical'}{@render detailViewTabs()}{/if}
           {#if selectedConversation.thread_kind === 'subagent' || selectedConversation.thread_kind === 'automation' || selectedConversation.descendant_count || selectedConversation.family_conflict || selectedConversation.parent_conversation_id || selectedConversation.parent_missing}
             <div class="conversation-family" aria-label="会话关系">

@@ -67,8 +67,13 @@ func (s *Server) inventoryHandler(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	filteredConversations := make([]domain.ConversationSummary, 0, conversationTotal)
+	annotationIDs, annotationErr := s.annotationFilterIDs(request.Context(), report.Root, report.Conversations, conversationFilter)
+	if annotationErr != nil {
+		writeError(writer, http.StatusServiceUnavailable, annotationErr.Error())
+		return
+	}
 	for _, conversation := range report.Conversations {
-		if conversationMatchesFilter(conversation, conversationFilter, allFileSizes) {
+		if annotationIDs[conversation.ID] && conversationMatchesFilter(conversation, conversationFilter, allFileSizes) {
 			filteredConversations = append(filteredConversations, conversation)
 		}
 	}

@@ -35,6 +35,8 @@ export function createSavedFilterController(readPreference: (key: typeof prefere
     const labels = [
       filter.filters.search.trim() ? `关键词：${filter.filters.search.trim()}` : '',
       filter.filters.status !== '全部状态' ? filter.filters.status : '',
+      filter.filters.favorite === 'true' ? '仅收藏' : filter.filters.favorite === 'false' ? '非收藏' : '',
+      filter.filters.tag.trim() ? `标签：${filter.filters.tag.trim()}` : '',
       filter.filters.cwd.trim() ? `项目：${filter.filters.cwd.trim()}` : '',
       filter.filters.model.trim() ? `模型：${filter.filters.model.trim()}` : ''
     ].filter(Boolean);

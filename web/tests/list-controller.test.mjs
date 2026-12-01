@@ -13,7 +13,7 @@ const controllerSource = transpile((await read('list-controller.svelte.ts')).rep
   .replace(/from ['"]\.\/query['"]/, `from ${JSON.stringify(queryURL)}`);
 const { createConversationListController } = await import(dataURL(controllerSource));
 
-const filters = () => ({ search: '', searchScope: '', status: 'stable', query: 'title', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '' });
+const filters = () => ({ search: '', searchScope: '', status: 'stable', query: 'title', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '', favorite: '', tag: '' });
 const page = (items, total, generated_at = 'snapshot-1') => new Response(JSON.stringify({ items, total, generated_at }), { status: 200 });
 
 test('列表分页复用筛选参数、合并快照，并只在重置后恢复选中会话', async () => {

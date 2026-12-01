@@ -58,6 +58,9 @@
 
   import { createWorkspaceController } from './settings/workspace-controller.svelte';
   import SessionFiltersDrawer from './sessions/SessionFiltersDrawer.svelte';
+  import ConversationExportDialog from './sessions/ConversationExportDialog.svelte';
+  import KeyboardShortcutsDialog from './sessions/KeyboardShortcutsDialog.svelte';
+  import { resolveShortcut } from './sessions/shortcuts';
 
   const auth = createAuthController(apiFetch, startApplication, (message) => { workbench.state.errorMessage = message; });
   const updates = createUpdateController(apiFetch, formatTime);
@@ -85,6 +88,7 @@
   let settingsCategory = $state<SettingsCategory>('appearance');
 
   let routeNotFoundPath = $state('');
+  let shortcutsOpen = $state(false);
 
   // 首屏从认证和工作区初始化起保持加载态，避免将尚未读取的会话误报为空。
 
@@ -182,13 +186,26 @@
         }
         return;
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      const shortcut = resolveShortcut(event.key, { editable: false, dialogOpen: false });
+      const targetElement = event.target as Element | null;
+      const focusedConversation = targetElement?.closest('.conversation-row');
+      if (targetElement?.closest('button, a, summary, [role="button"]') && !focusedConversation && shortcut !== 'help' && shortcut !== 'search') return;
+      if (shortcut === 'help') { event.preventDefault(); shortcutsOpen = true; return; }
+      if (shortcut === 'search') { event.preventDefault(); document.querySelector<HTMLInputElement>('.global-search input')?.focus(); return; }
+      if (shortcut === 'close-drawer') {
+        if (workbench.state.conversationFiltersOpen) { event.preventDefault(); workbench.state.conversationFiltersOpen = false; return; }
+        if (activeWorkspace === 'sessions' && workbench.state.compactPane === 'detail') { event.preventDefault(); selectWorkspaceView('sessions'); return; }
+      }
+      if (activeWorkspace === 'sessions' && shortcut === 'move-up') { event.preventDefault(); void workbench.moveConversationSelection(-1); return; }
+      if (activeWorkspace === 'sessions' && shortcut === 'move-down') { event.preventDefault(); void workbench.moveConversationSelection(1); return; }
+      if (activeWorkspace === 'sessions' && shortcut === 'open' && workbench.state.compactPane === 'sessions' && workbench.state.selectedConversation) { event.preventDefault(); navigateToRoute({ page: 'session', conversationID: workbench.state.selectedConversation.id }, false); return; }
+      if (activeWorkspace === 'sessions' && shortcut === 'select' && workbench.state.compactPane === 'sessions' && workbench.state.selectedConversation) {
         event.preventDefault();
-        document.querySelector<HTMLInputElement>('.global-search input')?.focus();
-      } else if ((event.target as Element | null)?.closest('button, a, summary, [role="button"]') && !(['j', 'k', 'ArrowDown', 'ArrowUp'].includes(event.key) && (event.target as Element).closest('.conversation-row'))) {
-        // 会话行支持方向键，其他控件继续保留原生键盘行为。
+        const id = workbench.state.selectedConversation.id;
+        workbench.toggleConversationSelection(id, !workbench.selectionController.state.selectedConversationIDs.has(id));
         return;
-      } else if (event.key === '/') {
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         document.querySelector<HTMLInputElement>('.global-search input')?.focus();
       } else if ((event.key === 'j' || event.key === 'ArrowDown') && activeWorkspace === 'sessions') {
@@ -200,10 +217,6 @@
       } else if (event.key === 'Enter' && activeWorkspace === 'sessions' && workbench.state.compactPane === 'sessions' && workbench.state.selectedConversation) {
         event.preventDefault();
         navigateToRoute({ page: 'session', conversationID: workbench.state.selectedConversation.id }, false);
-      } else if (event.key === 'Escape' && activeWorkspace === 'sessions' && workbench.state.compactPane === 'detail') {
-        selectWorkspaceView('sessions');
-      } else if (event.key === 'Escape' && workbench.state.conversationFiltersOpen) {
-        workbench.state.conversationFiltersOpen = false;
       }
     };
     window.addEventListener('pointerdown', markUserActivity, { passive: true });
@@ -766,12 +779,12 @@
     {formatNumber} {formatTime} {formatConversationDate} {formatTokens} {projectLabel} {executionResultLabel}
     onClearSearch={workbench.clearSearch} onLoadSearchCoverage={workbench.loadSearchCoverage}
     onRefreshInventory={workbench.refreshInventory} onStopSearch={() => { workbench.searcher.stopSearch(); workbench.searcher.state.searchMessage = '搜索已停止，已找到的结果仍可查看。'; }} onRunSearch={(selectFirst = true) => workbench.runSearch(workbench.state.search, selectFirst)} onChangeSearchScope={workbench.changeSearchScope} onOpenFilters={workbench.openConversationFilters} onRemoveFilter={workbench.removeSessionFilter} onClearConversationFilters={workbench.clearConversationFilters}
-    onToggleConversationSelection={workbench.toggleConversationSelection} onSelectLoaded={workbench.selectLoadedConversations} onClearSelection={workbench.clearConversationSelection} onRestoreBatchSelection={workbench.restoreLatestBatchSelection} onSetCompactPane={(pane) => workbench.state.compactPane = pane} onOpenBatch={() => workbench.state.batchPanelOpen = true} onClearExecutionResult={() => workbench.executions.state.executionResult = null} onOpenPending={() => selectWorkspaceView('pending')}
+    annotations={workbench.annotations.state.items} onExportSelected={() => workbench.openExport(workbench.selectedConversationIDs)} onToggleConversationSelection={workbench.toggleConversationSelection} onSelectLoaded={workbench.selectLoadedConversations} onClearSelection={workbench.clearConversationSelection} onRestoreBatchSelection={workbench.restoreLatestBatchSelection} onSetCompactPane={(pane) => workbench.state.compactPane = pane} onOpenBatch={() => workbench.state.batchPanelOpen = true} onClearExecutionResult={() => workbench.executions.state.executionResult = null} onOpenPending={() => selectWorkspaceView('pending')}
     onOpenConversation={workbench.openConversationFromWorkspace} onToggleFamily={workbench.toggleFamily} onScroll={workbench.onConversationScroll} 
   />
       <SessionDetailPanel
         bind:summaryExpanded={workbench.state.summaryExpanded} bind:summaryProviderID={workbench.summaries.state.summaryProviderID}
-        selectedConversation={workbench.state.selectedConversation} selectedAssets={workbench.state.selectedAssets} selectedAsset={workbench.state.selectedAsset} reportRoot={report?.root || ''} detailView={workbench.state.detailView} readerLocation={workbench.state.readerLocation} {apiFetch}
+        selectedConversation={workbench.state.selectedConversation} bind:annotationDraftFavorite={workbench.annotations.state.draftFavorite} bind:annotationDraftTags={workbench.annotations.state.draftTags} bind:annotationDraftNote={workbench.annotations.state.draftNote} annotationLoading={workbench.annotations.state.loading} annotationSaving={workbench.annotations.state.saving} annotationMessage={workbench.annotations.state.message} onSaveAnnotation={workbench.annotations.save} onExportConversation={id => workbench.openExport([id])} selectedAssets={workbench.state.selectedAssets} selectedAsset={workbench.state.selectedAsset} reportRoot={report?.root || ''} detailView={workbench.state.detailView} readerLocation={workbench.state.readerLocation} {apiFetch}
         {statusLabels} {graphKindLabels} {graphCompletenessLabels} {searchOriginLabels} {liveConsistencyLabels} conversations={workbench.conversations} selectedSearchHits={workbench.selectedSearchHits}
         conversationSummary={workbench.summaries.state.conversationSummary} summaryLoading={workbench.summaries.state.summaryLoading} summaryMessage={workbench.summaries.state.summaryMessage} summaryProviderIDs={workbench.summaries.state.summaryProviderIDs} projectRelation={workbench.conversationDetails.state.projectRelation} projectLoading={workbench.conversationDetails.state.projectLoading} projectMessage={workbench.conversationDetails.state.projectMessage}
         assetGraphLoading={workbench.conversationDetails.state.assetGraphLoading} assetGraphLoadingMore={workbench.conversationDetails.state.assetGraphLoadingMore} assetGraphMessage={workbench.conversationDetails.state.assetGraphMessage} assetGraphNodeTotal={workbench.conversationDetails.state.assetGraphNodeTotal} assetGraphEdgeTotal={workbench.conversationDetails.state.assetGraphEdgeTotal} assetGraphHasMore={workbench.conversationDetails.state.assetGraphHasMore}
@@ -787,6 +800,8 @@
   </main>
 
   <SessionFiltersDrawer {workbench} />
+  <ConversationExportDialog bind:open={workbench.exportState.open} title={workbench.exportState.title} selectedIDs={workbench.exportState.ids} {apiFetch} />
+  <KeyboardShortcutsDialog bind:open={shortcutsOpen} />
   <OperationDrawers
     bind:batchPanelOpen={workbench.state.batchPanelOpen} bind:reviewPanelOpen={workbench.state.reviewPanelOpen} bind:operationArchivePassword={workbench.state.operationArchivePassword} bind:batchRawPreviewOpen={workbench.state.batchRawPreviewOpen} bind:singleTechnicalOpen={workbench.state.singleTechnicalOpen} bind:batchImpactPanel={workbench.state.batchImpactPanel} bind:singleImpactPanel={workbench.state.singleImpactPanel}
     selectedConversation={workbench.state.selectedConversation} selectedConversationCount={workbench.selectedConversationCount} executionResult={workbench.executions.state.executionResult} executionTask={workbench.executions.state.executionTask} executionMessage={workbench.executions.state.executionMessage} sourcePolicy={workbench.state.sourcePolicy} operationOptions={workbench.state.operationOptions} lifecycleRestricted={workbench.state.lifecycleRestricted} lifecycleRealConversations={workbench.state.lifecycleRealConversations} lifecycleWritesEnabled={workbench.state.lifecycleWritesEnabled} operationSummary={workbench.operationSummary} conversations={workbench.conversations} batchOperationPreview={workbench.operationPreviews.state.batchOperationPreview} batchOperationLoading={workbench.operationPreviews.state.batchOperationLoading} batchOperationExecuting={workbench.executions.state.batchOperationExecuting} allLoadedConversationsSelected={workbench.allLoadedConversationsSelected} selectionCopyLoading={workbench.selectionController.state.selectionCopyLoading} selectionCopyMessage={workbench.selectionController.state.selectionCopyMessage} selectedConversationTokenTotal={workbench.selectedConversationTokenTotal} selectedConversationIDs={workbench.selectionController.state.selectedConversationIDs} selectionStorageError={workbench.selectionController.state.selectionStorageError} {formatTokens} latestBatchReview={workbench.selectionController.state.latestBatchReview} knownConversations={workbench.knownConversations} batchOperationMessage={workbench.operationPreviews.state.batchOperationMessage} batchSharedError={workbench.batchSharedError} {operationPlanStatusLabels} summaryMessage={workbench.summaries.state.summaryMessage} summaryTask={workbench.summaries.state.summaryTask} summaryBatchLoading={workbench.summaries.state.summaryBatchLoading} {summaryTaskStatusLabel} {summaryProviderLabel} {compactID} {statusLabels} {graphCompletenessLabels} impactPreview={workbench.operationPreviews.state.impactPreview} operationMessage={workbench.operationPreviews.state.operationMessage} operationChosen={workbench.operationChosen} operationSelectionError={workbench.operationSelectionError} operationExecutable={workbench.operationExecutable} batchOperationExecutable={workbench.batchOperationExecutable} previewLoading={workbench.operationPreviews.state.previewLoading} operationExecuting={workbench.executions.state.operationExecuting} executionBusy={workbench.executions.state.executionBusy} destinationBusy={platform.state.destinationBusy} loading={workbench.state.loading} pending={workbench.pending}

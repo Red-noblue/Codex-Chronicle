@@ -113,6 +113,15 @@
 .session-library .conversation-title { display: block; flex: 1 1 auto; max-width: none; font-size: var(--font-body); line-height: 21px; }
 .library-row-date { flex: 0 0 auto; color: var(--text-muted); font-size: var(--font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .session-library .conversation-preview { display: -webkit-box; width: 100%; margin-top: 4px; overflow: hidden; color: var(--text-secondary); font-size: var(--font-ui); line-height: 20px; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+.session-library .conversation-favorite { color: var(--warning); margin-inline-end: 5px; }
+.session-library .conversation-tag { display: inline-block; margin-inline-end: 4px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); font-size: var(--font-caption); line-height: 16px; vertical-align: 1px; }
+.conversation-annotation { margin: 8px 0 14px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-subtle); }
+.conversation-annotation > summary { padding: 8px 10px; color: var(--text-secondary); font-size: var(--font-ui); cursor: pointer; }
+.conversation-annotation form { display: grid; gap: 8px; padding: 0 10px 10px; }
+.conversation-annotation label { display: grid; gap: 4px; color: var(--text-secondary); font-size: var(--font-caption); }
+.conversation-annotation input, .conversation-annotation textarea { box-sizing: border-box; width: 100%; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--bg-surface); color: var(--text-primary); font: inherit; }
+.conversation-annotation .annotation-favorite { display: flex; grid-template-columns: auto 1fr; align-items: center; }
+.annotation-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: var(--font-caption); }
 .session-library .conversation-meta-row { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; width: 100%; margin-top: 6px; color: var(--text-muted); font-size: var(--font-caption); line-height: 18px; }
 .session-library .conversation-project { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: 0; overflow: hidden; font-family: inherit; text-overflow: ellipsis; white-space: nowrap; }
 .session-library .conversation-project svg { flex: 0 0 auto; width: 12px; height: 12px; }
