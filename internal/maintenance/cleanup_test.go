@@ -251,3 +251,38 @@ func TestCleanupRejectsCodexTargetAndPersistsRetention(t *testing.T) {
 		t.Fatalf("retention 未持久化：policy=%+v err=%v", reloaded.Policy, err)
 	}
 }
+
+func TestCleanupJournalActiveClassifiesReadableTerminalAndBrokenFiles(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		content    string
+		makeDir    bool
+		missing    bool
+		wantActive bool
+		wantReason string
+	}{
+		{name: "journal 不存在", missing: true},
+		{name: "未完成阶段", content: `{"phase":"applied"}`, wantActive: true, wantReason: "存在未完成"},
+		{name: "已提交阶段", content: `{"phase":"committed"}`},
+		{name: "已回滚状态", content: `{"commit_status":"rolled_back"}`},
+		{name: "损坏 JSON", content: `{`, wantActive: true, wantReason: "无法解析"},
+		{name: "不可读取对象", makeDir: true, wantActive: true, wantReason: "无法读取"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "recovery.json")
+			if test.makeDir {
+				if err := os.Mkdir(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else if !test.missing {
+				if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			active, reason := cleanupJournalActive(path)
+			if active != test.wantActive || !strings.Contains(reason, test.wantReason) {
+				t.Fatalf("active=%v reason=%q, want active=%v reason contains %q", active, reason, test.wantActive, test.wantReason)
+			}
+		})
+	}
+}
