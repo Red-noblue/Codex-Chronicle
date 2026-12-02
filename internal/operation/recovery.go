@@ -238,7 +238,7 @@ func safeRecoveryTarget(root, relative string) (string, error) {
 		return "", fmt.Errorf("恢复根不是安全普通目录")
 	}
 	clean := filepath.Clean(filepath.FromSlash(relative))
-	if strings.TrimSpace(relative) == "" || clean == "." || clean == ".." || filepath.IsAbs(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	if strings.TrimSpace(relative) == "" || clean == "." || clean == ".." || !filepath.IsLocal(clean) || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("恢复资产路径不安全: %s", relative)
 	}
 	target := filepath.Join(absRoot, clean)

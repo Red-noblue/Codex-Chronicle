@@ -61,6 +61,7 @@ func twoWorkspaces(t *testing.T) (*Server, string, string, []string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { server.Close(); server.CloseWorkspaceStores() })
 	return server, first, second.ID, ids, root
 }
 
@@ -383,6 +384,7 @@ func TestWorkspaceRemovalDefersDatabaseCloseAndRejectsLateWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer server.CloseWorkspaceStores()
 	defer server.Close()
 	first := server.currentWorkspace().Definition.ID
 	other, err := server.addWorkspace(t.Context(), workspace.Definition{Root: t.TempDir()})

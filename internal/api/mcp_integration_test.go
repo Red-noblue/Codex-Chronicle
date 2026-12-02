@@ -17,13 +17,15 @@ func TestMCPIntegrationConfigCheckAndSanitizedDiagnostics(t *testing.T) {
 		t.Fatal(synced.Body.String())
 	}
 	config := apiJSON(t, handler, http.MethodGet, "/api/v1/integrations/mcp", "")
-	if config.Code != http.StatusOK || !strings.Contains(config.Body.String(), "/fixed/desktop-launcher") || !strings.Contains(config.Body.String(), server.currentRoot()) || strings.Contains(config.Body.String(), "--address") {
+	if config.Code != http.StatusOK || strings.Contains(config.Body.String(), "--address") {
 		t.Fatalf("生成配置不正确: %d %s", config.Code, config.Body)
 	}
 	var configuration struct {
+		Root   string `json:"root"`
 		Config struct {
 			Servers map[string]struct {
-				Args []string `json:"args"`
+				Command string   `json:"command"`
+				Args    []string `json:"args"`
 			} `json:"mcpServers"`
 		} `json:"config"`
 	}
@@ -32,7 +34,7 @@ func TestMCPIntegrationConfigCheckAndSanitizedDiagnostics(t *testing.T) {
 	}
 	workspaceID := server.currentWorkspace().Definition.ID
 	profile, ok := configuration.Config.Servers["codex-chronicle-"+workspaceID]
-	if !ok || len(configuration.Config.Servers) != 1 || len(profile.Args) < 2 || profile.Args[len(profile.Args)-2] != "--workspace-id" || profile.Args[len(profile.Args)-1] != workspaceID {
+	if !ok || configuration.Root != server.currentRoot() || profile.Command != "/fixed/desktop-launcher" || len(configuration.Config.Servers) != 1 || len(profile.Args) < 2 || profile.Args[len(profile.Args)-2] != "--workspace-id" || profile.Args[len(profile.Args)-1] != workspaceID {
 		t.Fatalf("配置名称和参数必须绑定同一工作区: %s", config.Body)
 	}
 	for _, path := range []string{"/api/v1/integrations/mcp/check", "/api/v1/integrations/mcp/diagnostics"} {

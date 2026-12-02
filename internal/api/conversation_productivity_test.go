@@ -133,6 +133,7 @@ func annotationFilterFixture(t *testing.T) (http.Handler, string, string) {
 func TestConversationAnnotationAPIInitializesArchiveForWorkspaceWithoutArchiveDB(t *testing.T) {
 	root := t.TempDir()
 	server := NewServerWithStore(root, nil)
+	defer server.CloseWorkspaceStores()
 	defer server.Close()
 	if err := server.configureWorkspaceStore(t.Context(), filepath.Join(t.TempDir(), "workspaces.json")); err != nil {
 		t.Fatal(err)

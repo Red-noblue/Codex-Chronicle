@@ -100,6 +100,13 @@ func TestDiscoverJournalsReportsUnreadableDirectory(t *testing.T) {
 	}
 }
 
+func TestDiscoverJournalsTreatsMissingDirectoryAsEmpty(t *testing.T) {
+	candidates, failures := DiscoverJournals(t.Context(), filepath.Join(t.TempDir(), "missing"))
+	if len(candidates) != 0 || len(failures) != 0 {
+		t.Fatalf("尚未创建的 journal 目录应为空: candidates=%+v failures=%v", candidates, failures)
+	}
+}
+
 func TestClassifyJournalPreservesCancellationAndDigestMismatches(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "rollout.jsonl"), []byte("cancel\n"), 0o600); err != nil {
@@ -183,7 +190,8 @@ func TestSafeRecoveryTargetRejectsUnsafeRootsAndRelativePaths(t *testing.T) {
 		{name: "空路径", relative: "", wantError: "不安全"},
 		{name: "当前目录", relative: ".", wantError: "不安全"},
 		{name: "父目录穿越", relative: "../outside.jsonl", wantError: "不安全"},
-		{name: "绝对路径", relative: filepath.Join(string(filepath.Separator), "outside.jsonl"), wantError: "不安全"},
+		{name: "绝对路径", relative: filepath.Join(t.TempDir(), "outside.jsonl"), wantError: "不安全"},
+		{name: "根相对路径", relative: filepath.Join(string(filepath.Separator), "outside.jsonl"), wantError: "不安全"},
 		{name: "非目录恢复根", relative: "asset.jsonl", rootIsFile: true, wantError: "恢复根"},
 		{name: "父路径是文件", relative: filepath.Join("sessions", "asset.jsonl"), parentFile: true, wantError: "父路径不安全"},
 	} {
