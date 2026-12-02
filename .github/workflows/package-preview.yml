@@ -246,8 +246,12 @@ jobs:
         if: matrix.os == 'linux'
         shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libarchive-tools
+          # ARM64 官方源的 HTTP 缓存可能使索引与按摘要文件不一致；HTTPS 保留 APT 的原有签名和摘要校验。
+          if [[ '${{ matrix.arch }}' == arm64 ]]; then
+            sudo sed -i 's|http://ports.ubuntu.com/ubuntu-ports|https://ports.ubuntu.com/ubuntu-ports|g' /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::Languages=none update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq libarchive-tools
           chronicle_extract="$(mktemp -d)"
           trap 'rm -rf "$chronicle_extract"' EXIT
           chronicle_packages="$GITHUB_WORKSPACE/dist/$CHRONICLE_VERSION/linux-$CHRONICLE_ARCH"
