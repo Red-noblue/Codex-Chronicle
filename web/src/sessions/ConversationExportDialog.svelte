@@ -1,6 +1,8 @@
 <!-- 中文说明：导出前展示 reader 事件数量和大小预估，确认后生成本地 Markdown 或离线 HTML 文件。 -->
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
+  import { X } from '@lucide/svelte';
+  import { formatBytes, formatNumber } from './presentation';
   import { renderReaderMarkdown, highlightReaderCode } from './reader-markdown';
   import { buildConversationMarkdown, readerPageHasMore, wrapStandaloneExportHTML } from './export';
   import type { ConversationSummary } from './models';
@@ -25,7 +27,6 @@
   let preview: ExportPreview | null = null;
   let generation = 0;
   const dispatch = createEventDispatcher<{ close: void }>();
-  const formatter = new Intl.NumberFormat('zh-CN');
 
   $: if (dialog) {
     if (open && !dialog.open) {
@@ -112,27 +113,35 @@
   }
 </script>
 
-<dialog class="conversation-export-dialog" bind:this={dialog} aria-labelledby="conversation-export-title" on:cancel={() => { open = false; dispatch('close'); }} on:close={() => { open = false; dispatch('close'); }}>
-  <header><div><h2 id="conversation-export-title">{title}</h2><p>只读取当前 reader 历史；导出前显示条目数量与大小预估。</p></div><button type="button" data-export-close aria-label="关闭导出窗口" on:click={() => { open = false; dispatch('close'); }}>×</button></header>
+<dialog class="conversation-export-dialog" bind:this={dialog} aria-labelledby="conversation-export-title" aria-describedby="conversation-export-description" on:cancel={() => { open = false; dispatch('close'); }} on:close={() => { open = false; dispatch('close'); }}>
+  <header><div><h2 id="conversation-export-title">{title}</h2><p id="conversation-export-description">只读取当前 reader 历史；导出前显示条目数量与大小预估。</p></div><button type="button" data-export-close aria-label="关闭导出窗口" on:click={() => { open = false; dispatch('close'); }}><X aria-hidden="true" /></button></header>
   <div class="conversation-export-body">
     <label>导出格式<select bind:value={format} on:change={() => void preparePreview()}><option value="markdown">Markdown</option><option value="html">离线 HTML（含明暗主题）</option></select></label>
     <label class="export-technical"><input type="checkbox" bind:checked={includeTechnical} on:change={() => void preparePreview()} />含技术证据（工具和系统事件）</label>
-    {#if preview}<div class="export-estimate" role="status"><strong>{formatter.format(preview.entry_count)} 条</strong><span>预计 {formatter.format(preview.estimated_bytes)} 字节</span><small>源正文 {formatter.format(preview.source_text_bytes)} 字节；预估会随标记与排版略有变化。</small><ul>{#each preview.items as item (item.conversation_id)}<li>{item.title || '未命名会话'} · {formatter.format(item.entry_count)} 条</li>{/each}</ul></div>{:else if loading}<p role="status">正在读取 reader 并计算预估…</p>{/if}
-    {#if error}<p class="export-error" role="alert">{error}</p>{/if}
+    {#if preview}<div class="export-estimate" role="status"><strong>{formatNumber(preview.entry_count)} 条消息</strong><span>预计 {formatBytes(preview.estimated_bytes)}</span><small>源正文 {formatBytes(preview.source_text_bytes)}；预估会随标记与排版略有变化。</small><ul>{#each preview.items as item (item.conversation_id)}<li><span>{item.title || '未命名会话'}</span><strong>{formatNumber(item.entry_count)} 条</strong></li>{/each}</ul></div>{:else if loading}<p role="status">正在读取消息并计算预估…</p>{/if}
+    {#if error}<div class="export-error" role="alert"><strong>导出未完成</strong><span>消息暂时无法完整读取，请稍后重试。</span><details><summary>查看原因</summary><span class="export-error-detail">{error}</span></details>{#if !preview}<button class="secondary-button" type="button" disabled={loading} on:click={() => void preparePreview()}>重新读取</button>{/if}</div>{/if}
   </div>
   <footer><button class="secondary-button" type="button" on:click={() => { open = false; dispatch('close'); }}>取消</button><button class="primary-button" type="button" disabled={!preview || loading || exporting} on:click={exportFile}>{exporting ? '读取并生成中…' : '确认导出'}</button></footer>
 </dialog>
 
 <style>
-  .conversation-export-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--border-strong);border-radius:var(--radius-dialog);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow);overflow:auto}
-  .conversation-export-dialog::backdrop{background:var(--overlay-backdrop,#0008)}
+  .conversation-export-dialog{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--border-strong);border-radius:var(--radius-dialog);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--overlay-shadow);overflow:auto}
+  .conversation-export-dialog::backdrop{background:var(--overlay-backdrop)}
+  .conversation-export-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
   .conversation-export-dialog header,.conversation-export-dialog footer{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-4)}
-  .conversation-export-dialog header{border-bottom:1px solid var(--border)}.conversation-export-dialog header div{flex:1;min-width:0}
-  .conversation-export-dialog h2{margin:0;font-size:var(--font-heading)}.conversation-export-dialog p{color:var(--text-secondary);font-size:var(--font-caption);line-height:1.6}
-  .conversation-export-dialog header button{width:var(--control-md);height:var(--control-md);border:0;border-radius:var(--radius-control);background:transparent;color:var(--text-secondary);font-size:20px;cursor:pointer}
-  .conversation-export-body{display:grid;gap:var(--space-3);padding:var(--space-4)}.conversation-export-body label{display:grid;gap:var(--space-2);font-size:var(--font-ui)}
+  .conversation-export-dialog header{flex-shrink:0;border-bottom:1px solid var(--border)}.conversation-export-dialog header div{flex:1;min-width:0}
+  .conversation-export-dialog h2{margin:0;font-size:var(--font-heading)}.conversation-export-dialog p{margin:var(--space-1) 0 0;color:var(--text-secondary);font-size:var(--font-caption);line-height:var(--line-ui)}
+  .conversation-export-dialog header button{display:grid;place-items:center;width:var(--control-touch);height:var(--control-touch);min-height:var(--control-touch);margin:-.375rem -.375rem -.375rem 0;border:0;border-radius:var(--radius-control);background:transparent;color:var(--text-secondary);cursor:pointer}
+  .conversation-export-dialog header button:hover{background:var(--bg-hover);color:var(--text-primary)}
+  .conversation-export-body{display:grid;gap:var(--space-4);min-height:0;overflow:auto;padding:var(--space-4)}.conversation-export-body label{display:grid;gap:var(--space-2);font-size:var(--font-ui)}
   .conversation-export-body select{min-height:var(--control-md);padding:6px 8px;border:1px solid var(--border-strong);border-radius:var(--radius-control);background:var(--bg-surface);color:var(--text-primary);font:inherit}
-  .conversation-export-body .export-technical{display:flex;align-items:center}.export-estimate{display:grid;gap:6px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg-subtle)}.export-estimate small{color:var(--text-muted)}.export-estimate ul{max-height:140px;overflow:auto;margin:0;padding-inline-start:20px;font-size:var(--font-caption)}
-  .export-error{color:var(--danger)!important}.conversation-export-dialog footer{justify-content:flex-end;border-top:1px solid var(--border)}
-  .conversation-export-dialog :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .conversation-export-body .export-technical{display:flex;align-items:center;min-height:var(--control-touch);padding:var(--space-2) var(--space-3);border:1px solid var(--border);border-radius:var(--radius-control);background:var(--bg-subtle)}
+  .export-estimate{display:grid;gap:var(--space-2);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-card);background:var(--bg-subtle)}.export-estimate small{color:var(--text-muted)}.export-estimate ul{max-height:140px;overflow:auto;margin:0;padding-inline-start:20px;color:var(--text-secondary);font-size:var(--font-caption)}
+  .export-estimate li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-3);padding-block:var(--space-1)}
+  .export-estimate li span{overflow-wrap:anywhere}.export-estimate li strong{text-align:right;font-weight:500;white-space:nowrap}.export-estimate{font-variant-numeric:tabular-nums}
+  .export-error{display:grid;gap:var(--space-1);margin:0;padding:var(--space-3);border:1px solid var(--danger-border);border-radius:var(--radius-card);background:var(--danger-bg);color:var(--danger);font-size:var(--font-caption);line-height:var(--line-ui)}.export-error span,.export-error-detail{color:inherit;overflow-wrap:anywhere}
+  .conversation-export-dialog footer{flex-shrink:0;justify-content:flex-end;border-top:1px solid var(--border)}
+  .conversation-export-dialog footer button{min-height:var(--control-touch)}
+  .conversation-export-dialog :focus-visible{outline:2px solid var(--focus-ring);outline-offset:3px}
+  @media (prefers-reduced-motion: reduce){.conversation-export-dialog *{scroll-behavior:auto}}
 </style>

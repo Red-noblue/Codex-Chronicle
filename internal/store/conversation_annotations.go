@@ -3,6 +3,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -68,6 +69,17 @@ func (s *Store) SaveConversationAnnotation(ctx context.Context, root, id string,
 		return ConversationAnnotation{}, fmt.Errorf("开始保存会话标注事务失败: %w", err)
 	}
 	defer tx.Rollback()
+	// 同名标签复用工作区中已有写法，避免并发页面或尚未完成联想时生成大小写副本。
+	for index, tag := range normalized {
+		var existing string
+		err := tx.QueryRowContext(ctx, `SELECT tag FROM conversation_tags WHERE workspace_id=? AND tag=? COLLATE NOCASE ORDER BY rowid LIMIT 1`, workspaceID, tag).Scan(&existing)
+		if err == nil {
+			normalized[index] = existing
+		} else if err != sql.ErrNoRows {
+			return ConversationAnnotation{}, fmt.Errorf("复用已有标签失败: %w", err)
+		}
+	}
+
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO workspaces(id, root_path, adapter_id, created_at, updated_at)
 		VALUES(?, ?, 'generic-jsonl-readonly', ?, ?)
@@ -241,4 +253,40 @@ func annotationPlaceholders(count int) string {
 		items[i] = "?"
 	}
 	return strings.Join(items, ",")
+}
+
+// ConversationTag 是当前工作区已有标签及关联会话数，不创建新标签表。
+type ConversationTag struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// ConversationTags 只查询独立 catalog，关键词按文字匹配，不将 % 或 _ 当通配符。
+func (s *Store) ConversationTags(ctx context.Context, root, query string, limit int) ([]ConversationTag, bool, error) {
+	if limit < 1 || limit > 100 {
+		return nil, false, fmt.Errorf("标签数量上限必须为 1 到 100")
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT MIN(tag), COUNT(DISTINCT conversation_id)
+ FROM conversation_tags WHERE workspace_id=? AND instr(lower(tag), lower(?))>0
+ GROUP BY tag COLLATE NOCASE ORDER BY (lower(tag)=lower(?)) DESC, COUNT(DISTINCT conversation_id) DESC, tag COLLATE NOCASE LIMIT ?`, stableID("workspace", root), query, query, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	tags := make([]ConversationTag, 0)
+	for rows.Next() {
+		var tag ConversationTag
+		if err := rows.Scan(&tag.Name, &tag.Count); err != nil {
+			return nil, false, err
+		}
+		tags = append(tags, tag)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	more := len(tags) > limit
+	if more {
+		tags = tags[:limit]
+	}
+	return tags, more, nil
 }

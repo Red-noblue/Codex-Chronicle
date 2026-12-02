@@ -29,8 +29,8 @@
         {/if}
         <PathInput bind:value={state.localRestoreArchivePath} request={request} placeholder="输入归档路径，或选择文件夹" label="本地归档目录绝对路径" title="选择本地归档文件夹" />
         <PathInput bind:value={state.localRestoreTargetRoot} request={request} placeholder="恢复目标目录（可选，来源 journal 可省略）" label="恢复目标目录" title="选择本地恢复目标文件夹" />
-        <input bind:value={state.localRestoreSourceOperationID} placeholder="来源删除 operation ID（可选）" aria-label="来源删除 operation ID" />
-        <input bind:value={state.localRestorePassword} type="password" placeholder="加密归档密码（仅本次操作）" aria-label="加密归档密码" />
+        <label class="settings-field-label">来源删除 operation ID<input bind:value={state.localRestoreSourceOperationID} placeholder="可选" aria-label="来源删除 operation ID" /></label>
+        <label class="settings-field-label">加密归档密码<input bind:value={state.localRestorePassword} type="password" placeholder="仅本次操作" aria-label="加密归档密码" /></label>
         <div class="local-restore-actions">
           <button class="secondary-button" on:click={controller.previewLocalArchiveRestore} disabled={state.localRestoreLoading || !state.localRestoreArchivePath.trim()}>{state.localRestoreLoading ? '处理中…' : '预览恢复'}</button>
           {#if state.localRestorePlan?.preview.ready}<button class="copy-confirm" on:click={controller.executeLocalArchiveRestore} disabled={state.localRestoreLoading}>确认恢复</button>{/if}

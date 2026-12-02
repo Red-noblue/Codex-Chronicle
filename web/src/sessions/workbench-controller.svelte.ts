@@ -1,4 +1,5 @@
 // 中文说明：装配会话领域控制器，管理阅读、筛选和会话操作交互；全局路由与工作区连接由应用注入。
+import { tick } from 'svelte';
 import type { createArchiveController } from '../archives/copy-controller.svelte';
 import type { createRemoteController } from '../archives/remote-controller.svelte';
 import type { createPlatformController } from '../settings/platform-controller.svelte';
@@ -275,13 +276,13 @@ function savedFilterScope() {
     return options.app.currentWorkspace?.id || options.app.currentWorkspace?.root || options.app.report?.root || 'default';
   }
 
-async function moveConversationSelection(delta: number) {
+async function moveConversationSelection(delta: number, focusedID = state.selectedConversation?.id) {
     const candidates = displayedConversations;
     if (!candidates.length) return;
-    const currentIndex = state.selectedConversation ? candidates.findIndex((item) => item.id === state.selectedConversation?.id) : -1;
+    const currentIndex = focusedID ? candidates.findIndex((item) => item.id === focusedID) : -1;
     const nextIndex = Math.min(candidates.length - 1, Math.max(0, currentIndex < 0 ? (delta > 0 ? 0 : candidates.length - 1) : currentIndex + delta));
     const next = candidates[nextIndex];
-    if (!next || next.id === state.selectedConversation?.id) return;
+    if (!next) return;
     if (state.conversationListElement) {
       const rowTop = nextIndex * state.conversationRowHeight;
       const rowBottom = rowTop + state.conversationRowHeight;
@@ -291,8 +292,10 @@ async function moveConversationSelection(delta: number) {
       }
       state.listScrollTop = state.conversationListElement.scrollTop;
     }
-    await chooseConversation(next);
+    const selection = next.id !== state.selectedConversation?.id ? chooseConversation(next) : undefined;
+    await tick();
     if (state.selectedConversation?.id === next.id) state.conversationListElement?.querySelector<HTMLButtonElement>('.conversation-row[aria-current="true"]')?.focus({ preventScroll: true });
+    await selection;
   }
 
 function openConversationFilters() {

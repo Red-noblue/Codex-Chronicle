@@ -19,7 +19,7 @@
           <div class="copy-saved-plans">
             <small>已保存的待确认计划</small>
             {#each state.persistedCopyTasks.slice(0, 4) as savedPlan}
-              <button class="copy-saved-plan" on:click={() => controller.resumeCopyPlan(savedPlan)}>
+              <button class="copy-saved-plan" title={savedPlan.destination_root || savedPlan.plan?.destination_root || '外部副本'} on:click={() => controller.resumeCopyPlan(savedPlan)}>
                 <span>{savedPlan.destination_root || savedPlan.plan?.destination_root || '外部副本'}</span>
                 <small>{savedPlan.plan?.file_count ?? 0} 个文件 · {formatBytes(savedPlan.plan?.total_bytes ?? 0)}</small>
               </button>

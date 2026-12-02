@@ -102,7 +102,7 @@
 .analytics-rank-drawer article > div { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .analytics-rank-drawer code { flex: 1; min-width: 0; padding-top: 6px; font-size: var(--font-ui); line-height: 1.7; overflow-wrap: anywhere; }
 .analytics-rank-drawer footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 5px; color: var(--text-muted); font-size: var(--font-caption); }
-.analytics-workspace :focus-visible, .analytics-rank-drawer :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.analytics-workspace :focus-visible, .analytics-rank-drawer :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .analytics-chart button:focus-visible { outline-offset: -2px; }
 .analytics-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @keyframes analytics-spin { to { transform: rotate(360deg); } }
@@ -135,10 +135,43 @@
 @media (prefers-reduced-motion: reduce) { .analytics-spinning { animation: none; } }
 
 /* 中文说明：增强统计的月度趋势、Top 会话和可回收空间采用紧凑只读布局。 */
-.analytics-mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
-.analytics-mini-grid > div { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 10px; }
+.analytics-mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-3) 0 var(--space-4); }
+.analytics-mini-grid > div { display: grid; gap: var(--space-2); min-width: 0; padding: var(--card-inset); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg-subtle); }
 .analytics-mini-grid span, .analytics-mini-grid small { color: var(--text-muted); }
-.analytics-mini-grid strong { font-size: 1.15rem; }
-.analytics-top-session { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
-.analytics-top-session span { color: var(--text-muted); white-space: nowrap; }
-@media (max-width: 700px) { .analytics-mini-grid { grid-template-columns: 1fr; } .analytics-top-session { display: grid; } }
+.analytics-mini-grid strong { color: var(--text-primary); font-size: var(--font-title); font-variant-numeric: tabular-nums; }
+.analytics-monthly-chart { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(8px, 1fr); align-items: end; gap: var(--space-1); height: 7rem; margin-top: var(--space-3); padding: var(--space-2) var(--space-1) 0; border-bottom: 1px solid var(--border-strong); background: repeating-linear-gradient(to top, transparent 0, transparent calc(50% - 1px), var(--border) calc(50% - 1px), var(--border) 50%); }
+.analytics-monthly-scale { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); color: var(--text-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.analytics-monthly-column { display: flex; justify-content: center; align-items: flex-end; min-width: 0; height: 100%; }
+.analytics-monthly-column i { width: min(100%, 2rem); min-height: 2px; border-radius: var(--radius-control) var(--radius-control) 0 0; background: var(--accent-solid); }
+.analytics-monthly-axis { display: flex; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-1); color: var(--text-muted); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+.analytics-monthly-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.analytics-monthly-empty .analytics-rank-empty { margin-block: var(--space-3); }
+.analytics-top-list { display: grid; gap: 0; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.analytics-top-session { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-2) var(--space-3); min-width: 0; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.analytics-top-session:last-child { border-bottom: 0; }
+.analytics-top-rank { color: var(--text-muted); font-size: var(--font-caption); font-variant-numeric: tabular-nums; text-align: right; }
+.analytics-top-session code { min-width: 0; color: var(--text-primary); font-size: var(--font-caption); overflow-wrap: anywhere; }
+.analytics-top-values { color: var(--text-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 700px) {
+  .analytics-mini-grid { grid-template-columns: 1fr; }
+  .analytics-top-session { grid-template-columns: 1.5rem minmax(0, 1fr); }
+  .analytics-top-values { grid-column: 2; text-align: left; white-space: normal; }
+}
+
+/* 中文说明：统一筛选弹层的布局与可下钻会话排行，保持其他页面的样式不变。 */
+.analytics-timezone { align-self: flex-end; padding-block: 8px; color: var(--text-muted); font-size: var(--font-caption); }
+.analytics-top-session { width: 100%; padding: 10px 8px; border: 0; border-bottom: 1px solid var(--border); border-radius: var(--radius-control); background: transparent; color: var(--text-primary); text-align: start; font: inherit; font-size: var(--font-ui); cursor: pointer; }
+.analytics-top-session:hover { background: var(--bg-hover); }
+.analytics-top-session-name { flex: 1; min-width: 0; }.analytics-top-session-name strong { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }.analytics-top-session-name small { display: block; margin-top: 4px; color: var(--text-muted); font-size: var(--font-caption); }
+.analytics-top-session > span:last-child { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-caption); }
+
+/* 中文说明：真实 SVG 图表负责坐标轴和柱形，透明原生按钮提供同一数据上的鼠标、键盘及下钻交互。 */
+.analytics-chart.analytics-chart-native { position: relative; display: block; height: 220px; padding: 0; border: 0; background: none; }
+.analytics-chart-native > svg { display: block; width: 100%; height: 220px; overflow: visible; }
+.analytics-gridline { stroke: var(--border); stroke-width: 1; }
+.analytics-axis-label { fill: var(--text-muted); font-family: inherit; font-size: 11px; }
+.analytics-data-bar { fill: var(--accent-solid); opacity: .7; }.analytics-data-bar.inspected { opacity: 1; }
+.analytics-chart-hit-targets { position: absolute; inset: 10px 10px 30px 44px; display: grid; gap: 0; }
+.analytics-chart-native button { display: block; min-width: 0; height: 100%; border-radius: 2px; }
+.analytics-chart-native button.inspected { background: color-mix(in srgb, var(--accent) 9%, transparent); }.analytics-chart-native button.empty::after { display: none; }
+.analytics-chart-native button:focus-visible { outline-offset: -2px; }

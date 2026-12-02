@@ -125,9 +125,9 @@
               {#if batchOperationPreview.restricted_preview}<span>计划处理文件 {formatBytes(batchOperationPreview.summary.bytes)}</span>{/if}
             </div>
             {#if batchSharedError}<p class="batch-item-error" role="status">{impactBlockerMessage(batchSharedError)}</p>{/if}
-            <div class="batch-items">
+            <div class="batch-items" role="list" aria-label="批量处理项目" aria-busy={batchOperationLoading}>
               {#each reviewFamilyItems(batchOperationPreview.items) as item (item.conversation_id)}
-                <div class:batch-item-blocked={item.blocked} class:batch-item-complete={item.completed} class="batch-item">
+                <div class:batch-item-blocked={item.blocked} class:batch-item-complete={item.completed} class="batch-item" role="listitem">
                   <div class="batch-item-head">
                     <span class={`status-pill ${item.completed ? 'stable' : item.blocked ? 'conflict' : 'plan-prepared'}`}>{item.completed ? '已完成' : item.blocked ? '未通过' : operationPlanStatusLabels[item.plan?.status || 'prepared'] || '可执行'}</span>
                     <strong title={item.conversation_id}>{item.automatically_included ? '自动纳入 · ' : ''}{item.thread_kind === 'subagent' && !item.title?.startsWith('子代理') ? '子代理 · ' : ''}{item.title || item.conversation_id}</strong>
@@ -152,6 +152,9 @@
             {/if}
           </div>
         {/if}
+        {/if}
+        {#if !selectedConversationCount && !batchOperationPreview && !executionResult && executionTask?.state !== 'running'}
+          <div class="batch-empty-state"><strong>尚未选择会话</strong><span>返回会话库选择要检查或处理的对话。</span></div>
         {/if}
         {#if impactNeedsRefresh(batchOperationMessage) || impactNeedsRefresh(batchOperationPreview?.error || '') || batchOperationPreview?.items.some(item => impactNeedsRefresh(item.error || ''))}<button type="button" class="secondary-button" disabled={loading || batchOperationLoading || batchOperationExecuting} on:click={refreshImpactLibrary}>刷新并重新选择</button>{/if}
         {#if summaryMessage}<div class="summary-message">{summaryMessage}</div>{/if}

@@ -63,7 +63,7 @@
 	      </div>
       <form class="workspace-add" on:submit|preventDefault={onAddWorkspace}>
 	        <div class="section-label">添加目录</div>
-	        <input bind:value={workspaceName} maxlength="120" placeholder="名称（可选）" aria-label="工作区名称" disabled={workspaceLoading || workspacePersisted !== true} />
+        <label class="settings-field-label" for="workspace-name">工作区名称<input id="workspace-name" bind:value={workspaceName} maxlength="120" placeholder="可选" aria-label="工作区名称" disabled={workspaceLoading || workspacePersisted !== true} /></label>
 	        <PathInput bind:value={workspaceRoot} request={request} required placeholder="输入源目录路径，或选择文件夹" label="工作区源根目录" title="选择 Codex 数据文件夹" initialPath={workspaceRoot || currentWorkspace?.root || ''} disabled={workspaceLoading || workspacePersisted !== true} />
 	        <PathInput bind:value={workspaceArchiveDB} request={request} placeholder="独立 archive.db（可选）" label="独立 archive.db 路径" title="选择现有数据库，或选择文件夹使用其中的 archive.db" kinds={['file', 'directory']} appendName="archive.db" disabled={workspaceLoading || workspacePersisted !== true} />
 	        <button class="secondary-button" type="submit" disabled={workspaceLoading || workspacePersisted !== true || !workspaceRoot.trim()}>{workspaceLoading ? '处理中…' : '添加并读取'}</button>
@@ -78,4 +78,3 @@
           {/key}
         </SettingsPanel>
       {/if}
-

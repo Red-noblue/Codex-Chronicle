@@ -427,6 +427,13 @@ func main() {
 	defer server.Close()
 	defer server.CloseWorkspaceStores()
 	server.SetVersion(version)
+	if *desktopStateDir != "" {
+		if executable, err := os.Executable(); err == nil {
+			launcher := filepath.Join(filepath.Dir(executable), desktop.ExecutableName("codex-chronicle-desktop"))
+			command, _ := desktop.LoginEntry(launcher, filepath.Dir(*desktopStateDir), desktop.PackageRoot(executable))
+			server.SetMCPCommand(command)
+		}
+	}
 	if desktopLease != nil {
 		if executable, err := os.Executable(); err == nil {
 			server.SetPathPicker(pathpicker.NewClient(filepath.Join(filepath.Dir(executable), desktop.ExecutableName("codex-chronicle-desktop"))))

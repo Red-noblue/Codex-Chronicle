@@ -231,3 +231,27 @@ func TestConversationExportPreviewAPI(t *testing.T) {
 		})
 	}
 }
+
+func TestConversationTagsAPIListsSavedWorkspaceTags(t *testing.T) {
+	_, handler, id := productivityFixture(t)
+	saved := productivityRequest(t, handler, http.MethodPut, "/api/v1/conversations/"+id+"/annotation", `{"favorite":false,"tags":["论文书写"],"note":""}`)
+	if saved.Code != http.StatusOK {
+		t.Fatal(saved.Body.String())
+	}
+	for _, test := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/api/v1/conversation-tags?q=论文", http.StatusOK},
+		{http.MethodGet, "/api/v1/conversation-tags?limit=invalid", http.StatusBadRequest},
+		{http.MethodPost, "/api/v1/conversation-tags", http.StatusMethodNotAllowed},
+	} {
+		r := productivityRequest(t, handler, test.method, test.path, "")
+		if r.Code != test.status {
+			t.Fatalf("%s: %d %s", test.path, r.Code, r.Body.String())
+		}
+		if r.Code == 200 && !strings.Contains(r.Body.String(), "论文书写") {
+			t.Fatal(r.Body.String())
+		}
+	}
+}

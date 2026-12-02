@@ -10,7 +10,7 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
     workspaceRoot: '',
     draftConversationID: '',
     draftFavorite: false,
-    draftTags: '',
+    draftTags: [] as string[],
     draftNote: '',
     loading: false,
     saving: false,
@@ -45,7 +45,7 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
     if (state.workspaceRoot !== root) { state.workspaceRoot = root; state.items = {}; }
     if (!conversationID || !root) {
       state.draftFavorite = false;
-      state.draftTags = '';
+      state.draftTags = [];
       state.draftNote = '';
       state.loading = false;
       return;
@@ -53,7 +53,7 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
     const existing = state.items[conversationID];
     if (existing) {
       state.draftFavorite = existing.favorite;
-      state.draftTags = existing.tags.join(', ');
+      state.draftTags = [...existing.tags];
       state.draftNote = existing.note;
       state.loading = false;
       return;
@@ -66,7 +66,7 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
       if (requestVersion !== state.requestVersion || root !== options.sourceRoot()) return;
       state.items = { ...state.items, [conversationID]: body.annotation };
       state.draftFavorite = body.annotation.favorite;
-      state.draftTags = body.annotation.tags.join(', ');
+      state.draftTags = [...body.annotation.tags];
       state.draftNote = body.annotation.note;
     } catch (error) {
       if (requestVersion === state.requestVersion) state.message = error instanceof Error ? error.message : '读取会话标注失败';
@@ -82,7 +82,7 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
     state.saving = true;
     state.message = '';
     try {
-      const tags = state.draftTags.split(/[\n,，]/).map(tag => tag.trim()).filter(Boolean);
+      const tags = state.draftTags.map(tag => tag.trim()).filter(Boolean);
       const response = await apiFetch(`/api/v1/conversations/${encodeURIComponent(conversationID)}/annotation`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ favorite: state.draftFavorite, tags, note: state.draftNote })
@@ -91,8 +91,8 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
       if (!response.ok || !body.annotation) throw new Error(body.error || `保存标注失败（HTTP ${response.status}）`);
       if (root !== options.sourceRoot() || requestVersion !== state.requestVersion) return;
       state.items = { ...state.items, [conversationID]: body.annotation };
-      state.draftTags = body.annotation.tags.join(', ');
-      state.message = '已保存到 archive.db；不会写入 Codex 源目录。';
+      state.draftTags = [...body.annotation.tags];
+      state.message = '已保存';
       await options.onSaved();
     } catch (error) {
       if (root === options.sourceRoot() && requestVersion === state.requestVersion) state.message = error instanceof Error ? error.message : '保存会话标注失败';

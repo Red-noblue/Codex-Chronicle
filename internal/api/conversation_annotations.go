@@ -296,3 +296,33 @@ func buildConversationReaderPlan(ctx context.Context, report domain.InventoryRep
 	}
 	return plan, nil
 }
+
+// conversationTagsHandler 返回当前工作区已有标签；不扫描源目录、不修改标注。
+func (s *Server) conversationTagsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "只支持 GET")
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(query)) > 40 || strings.ContainsAny(query, "\r\n\x00") {
+		writeError(w, http.StatusBadRequest, "标签关键词无效或超过 40 个字符")
+		return
+	}
+	limit, err := parseOptionalPositiveInt(r.URL.Query().Get("limit"), 20, 100)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	archive := s.currentWorkspace().Archive
+	if archive == nil {
+		writeError(w, http.StatusServiceUnavailable, "尚未配置独立 archive.db")
+		return
+	}
+	tags, more, err := archive.ConversationTags(r.Context(), s.currentRoot(), query, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取已有标签失败")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tags": tags, "has_more": more, "read_only": true})
+}

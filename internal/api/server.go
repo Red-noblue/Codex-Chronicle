@@ -118,6 +118,7 @@ type serverState struct {
 	liveCopyTasks          *copypkg.LiveManager
 	updater                *updatepkg.Manager
 	updateRestart          func(context.Context, string) error
+	mcpCommand             string
 	pathPicker             pathpicker.ChooseFunc
 	pathPickerMu           sync.Mutex
 	pathPickerCancel       context.CancelFunc
@@ -720,6 +721,9 @@ func (s *Server) Handler() http.Handler {
 	register("/api/v1/inventory/refresh", (*Server).inventoryRefreshHandler)
 	register("/api/v1/inventory", (*Server).inventoryHandler)
 	register("/api/v1/analytics", (*Server).analyticsHandler)
+	register("/api/v1/integrations/mcp", (*Server).mcpIntegrationHandler)
+	register("/api/v1/integrations/mcp/check", (*Server).mcpIntegrationHandler)
+	register("/api/v1/integrations/mcp/diagnostics", (*Server).mcpIntegrationHandler)
 	register("/api/v1/maintenance", (*Server).maintenanceHandler)
 	register("/api/v1/maintenance/preview", (*Server).maintenancePreviewHandler)
 	register("/api/v1/maintenance/execute", (*Server).maintenanceExecuteHandler)
@@ -734,6 +738,7 @@ func (s *Server) Handler() http.Handler {
 	register("/api/v1/activity", (*Server).activityHandler)
 	register("/api/v1/conversations", (*Server).conversationsHandler)
 	register("/api/v1/conversations/export/preview", (*Server).conversationExportPreviewHandler)
+	register("/api/v1/conversation-tags", (*Server).conversationTagsHandler)
 	register("/api/v1/conversation-annotations", (*Server).conversationAnnotationsHandler)
 	register("/api/v1/conversations/", (*Server).conversationDetailHandler)
 	register("/api/v1/summaries", (*Server).summariesHandler)

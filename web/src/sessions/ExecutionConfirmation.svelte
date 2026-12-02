@@ -22,6 +22,7 @@
   let step = 1;
   let previousChallenge = '';
   let now = Date.now();
+  let previousFocus: HTMLElement | null = null;
   const dispatch = createEventDispatcher<{ confirm: { code: string; additionalCode: string }; refresh: void; cancel: void }>();
 
   onMount(() => {
@@ -36,7 +37,7 @@
     code = ''; additionalCode = ''; step = 1; now = Date.now();
   }
   $: if (dialog) {
-    if (open && !dialog.open) { dialog.showModal(); dialog.querySelector<HTMLButtonElement>('[data-cancel]')?.focus(); }
+    if (open && !dialog.open) { previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null; dialog.showModal(); dialog.querySelector<HTMLButtonElement>('[data-cancel]')?.focus(); }
     else if (!open && dialog.open) dialog.close();
   }
   function cancel() { open = false; dispatch('cancel'); }
@@ -49,9 +50,10 @@
     }
     dispatch('confirm', { code, additionalCode });
   }
+  function restoreFocus() { const target = previousFocus; previousFocus = null; target?.focus(); }
 </script>
 
-<dialog class="execution-dialog" bind:this={dialog} aria-labelledby="execution-confirm-title" aria-describedby="execution-confirm-description" on:cancel={cancel} on:close={() => open = false}>
+<dialog class="execution-dialog" bind:this={dialog} aria-labelledby="execution-confirm-title" aria-describedby="execution-confirm-description" aria-busy={busy} on:cancel={cancel} on:close={() => { open = false; restoreFocus(); }}>
   <header><div><span class="eyebrow"><ShieldCheck aria-hidden="true" />{challenge?.additional_code ? `第 ${step} / 2 次确认` : '执行前确认'}</span><h2 id="execution-confirm-title">{action} · {targets.length} 个对话</h2></div><button class="close-button" type="button" aria-label="关闭执行确认" on:click={cancel}><X aria-hidden="true" /></button></header>
   <form on:submit|preventDefault={submit}>
     <div class="confirmation-body">
@@ -60,7 +62,7 @@
       {#if packagedTrash}<p>对话文件、目标数据库行和索引记录将集中放入一个回收文件夹。成功后清理临时备份；清空回收站前仍占磁盘空间。</p>{/if}
       {#if restricted}<p>本机受限计划共用恢复包，作为一组执行；开始后不会主动中断当前事务。</p>{/if}
       {#if targets.some(target => target.subagent)}<p>本次含 {targets.filter(target => !target.subagent).length} 个主会话、{targets.filter(target => target.subagent).length} 个子代理。确认数字按全部实际线程计数。</p>{/if}
-      <details open={targets.some(target => target.automaticallyIncluded)}><summary>核对 {targets.length} 个对话</summary><ol>{#each targets as target}<li><strong title={target.title}>{target.automaticallyIncluded ? '自动纳入 · ' : ''}{target.subagent && !target.title.startsWith('子代理') ? '子代理 · ' : ''}{target.title || '未命名对话'}</strong><code>{target.id}</code></li>{/each}</ol></details>
+      <details open={targets.some(target => target.automaticallyIncluded)}><summary>核对 {targets.length} 个对话</summary>{#if targets.length}<ol>{#each targets as target}<li><strong title={target.title}>{target.automaticallyIncluded ? '自动纳入 · ' : ''}{target.subagent && !target.title.startsWith('子代理') ? '子代理 · ' : ''}{target.title || '未命名对话'}</strong><code>{target.id}</code></li>{/each}</ol>{:else}<p class="confirmation-empty">当前没有可执行对话，请返回会话库重新选择。</p>{/if}</details>
       {#if challenge?.code}
         {#if step === 2}<p class="additional-notice">本次超过 10 个对话。再次确认后，按 {Math.ceil(targets.length / 10)} 批顺序处理。</p>{/if}
         <div class="code-section"><label for={step === 1 ? 'execution-code' : 'execution-additional-code'}>{step === 1 ? '请输入本次确认数字' : '请输入第二组确认数字'}</label><code class="challenge-code" aria-label={`确认数字：${currentCode?.split('').join(' ')}`}>{currentCode}</code>
@@ -75,8 +77,9 @@
 </dialog>
 
 <style>
-  .execution-dialog { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); background: var(--bg-surface); color: var(--text-primary); box-shadow: var(--shadow); overflow: auto; }
-  .execution-dialog::backdrop { background: var(--overlay-backdrop, #0008); }
+   .execution-dialog { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); background: var(--bg-surface); color: var(--text-primary); box-shadow: var(--overlay-shadow); overflow: hidden; }
+   .execution-dialog[open] { display: flex; flex-direction: column; }
+   .execution-dialog::backdrop { background: var(--overlay-backdrop); }
   header { display: flex; gap: var(--space-3); align-items: start; padding: var(--space-4); border-bottom: 1px solid var(--border); }
   header > div { flex: 1; min-width: 0; }
   .eyebrow { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--font-caption); }
@@ -84,7 +87,8 @@
   h2 { margin: var(--space-2) 0 0; font-size: var(--font-heading); overflow-wrap: anywhere; }
   .close-button { width: var(--control-md); height: var(--control-md); display: grid; place-items: center; border: 0; border-radius: var(--radius-control); color: var(--text-secondary); background: transparent; cursor: pointer; }
   .close-button:hover { background: var(--bg-hover); }
-  .confirmation-body { display: grid; gap: var(--space-4); padding: var(--space-4); min-width: 0; }
+   form { display: flex; flex-direction: column; min-height: 0; }
+   .confirmation-body { display: grid; gap: var(--space-4); min-height: 0; overflow: auto; padding: var(--space-4); }
   p, dl { margin: 0; font-size: var(--font-ui); line-height: 1.6; }
   p { color: var(--text-secondary); }
   .permanent, .confirmation-error { color: var(--danger); }
@@ -103,10 +107,11 @@
   .challenge-code { font-size: 28px; letter-spacing: .22em; line-height: 1.5; font-variant-numeric: tabular-nums; }
   input { box-sizing: border-box; min-width: 0; width: 100%; height: var(--control-lg, 40px); padding: 8px 12px; color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-control); font: inherit; font-family: monospace; letter-spacing: .2em; }
   small { color: var(--text-muted); font-size: var(--font-caption); }
-  .additional-notice { padding-left: var(--space-3); border-left: 2px solid var(--accent); }
-  footer { display: flex; flex-wrap: wrap; justify-content: end; gap: var(--space-2); padding: var(--space-4); border-top: 1px solid var(--border); }
+   .additional-notice { padding-left: var(--space-3); border-left: 2px solid var(--accent); }
+   .confirmation-empty { margin: var(--space-3) 0 0; padding: var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-control); color: var(--text-muted); }
+   footer { display: flex; flex-shrink: 0; flex-wrap: wrap; justify-content: end; gap: var(--space-2); padding: var(--space-4); border-top: 1px solid var(--border); }
   .confirm-button { padding: 8px 14px; border: 1px solid var(--danger); border-radius: var(--radius-control); background: var(--danger); color: var(--bg-surface); font-size: var(--font-ui); font-weight: 600; cursor: pointer; }
   .archive-confirm { border-color: var(--accent-solid); background: var(--accent-solid); color: var(--on-accent); }
   button:disabled { opacity: .5; cursor: not-allowed; }
-  button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+   button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 </style>

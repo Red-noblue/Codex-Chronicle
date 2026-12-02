@@ -18,7 +18,7 @@
 .update-text-button { display: inline-flex; align-items: center; gap: 5px; min-height: var(--control-sm); padding: 2px 0; border: 0; border-radius: 3px; background: transparent; color: var(--accent); font-size: var(--font-caption); cursor: pointer; }
 .update-text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .update-text-button:disabled { color: var(--text-muted); cursor: default; text-decoration: none; }
-.update-settings button:focus-visible, .update-settings summary:focus-visible, .system-environment-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.update-settings button:focus-visible, .update-settings summary:focus-visible, .system-environment-details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .update-download-progress { grid-column: 2 / -1; display: grid; gap: 7px; min-width: 0; }
 .update-download-progress > div { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--text-secondary); font-size: var(--font-caption); }
 .update-download-progress progress { display: block; width: 100%; height: 6px; accent-color: var(--accent-solid); }
@@ -86,6 +86,11 @@
   .update-setting-row-inner select { flex-basis: auto; width: 100%; }
   .update-diagnostics-footer { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
   .update-technical-info > div { grid-template-columns: 74px minmax(0, 1fr); gap: 10px; }
+}
+@media (max-width: 799px) {
+  .update-proxy-inputs { grid-template-columns: minmax(0, 1fr); }
+  .update-form-footer { align-items: flex-start; flex-direction: column; }
+  .update-form-footer .secondary-button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .update-settings .spinning { animation: none; }

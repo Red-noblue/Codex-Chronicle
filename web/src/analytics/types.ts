@@ -1,11 +1,13 @@
 // 中文说明：统计页只读数据、筛选与下钻契约；不包含生命周期操作或源文件写权限。
-export type NamedCount = { name: string; count: number; total_tokens?: number; total_bytes?: number };
+export type NamedCount = { conversation_id?: string; title?: string; cwd?: string; name: string; count: number; total_tokens?: number; total_bytes?: number };
 export type DailyUsage = { date: string; conversations: number; messages: number; turns: number; total_tokens: number };
 export type AnalyticsReport = {
   read_only?: boolean;
   generated_at?: string;
   file_count: number;
   total_bytes: number;
+  associated_bytes?: number;
+  associated_file_count?: number;
   conversation_count: number;
   stable_count: number;
   blocked_count: number;
@@ -37,4 +39,4 @@ export type AnalyticsView = {
   metric: 'total_tokens' | 'conversations' | 'messages';
 };
 export type AnalyticsSelection = { from: string; to: string; model: string; project: string; status?: string };
-export type TrendBucket = Omit<DailyUsage, 'date'> & { from: string; to: string; days: number };
+export type TrendBucket = Omit<DailyUsage, 'date'> & { from: string; to: string; days: number; unit: 'day' | 'week' | 'month'; step: number };

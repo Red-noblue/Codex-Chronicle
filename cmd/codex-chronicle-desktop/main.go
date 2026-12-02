@@ -16,6 +16,7 @@ import (
 
 	"codex-chronicle.local/internal/desktop"
 	"codex-chronicle.local/internal/desktopui"
+	"codex-chronicle.local/internal/mcp"
 	updatepkg "codex-chronicle.local/internal/update"
 )
 
@@ -25,6 +26,14 @@ var version = "0.0.0-dev"
 var updateFeedURL = ""
 
 func main() {
+	// 固定启动器也可直接服务 MCP；不启动后台、浏览器、托盘或安装维护流程。
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		if err := mcp.RunWithVersion(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, version); err != nil {
+			log.Print(err)
+			os.Exit(2)
+		}
+		return
+	}
 	dataDir := flag.String("data-dir", "", "用户数据目录；默认使用系统当前用户应用数据目录")
 	packageRoot := flag.String("package-root", "", "安装载荷目录；默认从可执行文件定位")
 	address := flag.String("address", "127.0.0.1:8787", "网页与 API 的统一本机地址；省略时自动避让冲突，显式指定时严格使用该地址")

@@ -82,3 +82,22 @@ func TestBuildAnalyticsSharedBytesAndUnknownDates(t *testing.T) {
 		t.Fatalf("未知项和 trim 分组应保留: %+v", result)
 	}
 }
+
+// 关联大小与源目录总量分开；共享路径只计一次，高 Token 会话保留可下钻的标题和 ID。
+func TestAnalyticsAssociatedFilesAndSessionIdentity(t *testing.T) {
+	report := domain.InventoryReport{ReadOnly: true, Files: []domain.FileInventory{
+		{Asset: domain.Asset{RelativePath: "one.jsonl", SizeBytes: 100}},
+		{Asset: domain.Asset{RelativePath: "shared.sqlite", SizeBytes: 20}},
+		{Asset: domain.Asset{RelativePath: "unrelated.tmp", SizeBytes: 30}},
+	}, Conversations: []domain.ConversationSummary{
+		{ID: "one", Title: "第一段", CWD: "/work/a", RolloutPaths: []string{"one.jsonl"}, RelatedAssetPaths: []string{"shared.sqlite"}, TokenUsage: domain.TokenUsage{TotalTokens: 10}},
+		{ID: "two", Title: "第二段", CWD: "/work/b", RelatedAssetPaths: []string{"shared.sqlite"}, TokenUsage: domain.TokenUsage{TotalTokens: 20}},
+	}}
+	got := BuildAnalytics(report)
+	if got.TotalBytes != 150 || got.AssociatedBytes != 120 || got.AssociatedFileCount != 2 {
+		t.Fatalf("关联大小或去重错误: %+v", got)
+	}
+	if len(got.LargestSessions) != 2 || got.LargestSessions[0].ConversationID != "two" || got.LargestSessions[0].Title != "第二段" {
+		t.Fatalf("排行缺少身份信息: %+v", got.LargestSessions)
+	}
+}

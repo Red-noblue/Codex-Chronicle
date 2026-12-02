@@ -200,8 +200,12 @@ func (s *Store) Close() error {
 		s.index.mu.Lock()
 		defer s.index.mu.Unlock()
 		_ = s.index.db.Close()
-		s.index.encoder.Close()
-		s.index.decoder.Close()
+		if s.index.encoder != nil {
+			s.index.encoder.Close()
+		}
+		if s.index.decoder != nil {
+			s.index.decoder.Close()
+		}
 	}
 	return s.db.Close()
 }

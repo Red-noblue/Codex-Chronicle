@@ -77,3 +77,19 @@ test('统计筛选与会话网址保留精确模型和项目，包括未知项',
   assert.equal(empty.filters.modelExact, '');
   assert.equal(empty.filters.cwdExact, '');
 });
+
+ test('统计网址始终保留工作区，切换指标和筛选也不能丢失', () => {
+ const view = analytics.parseAnalyticsView('?range=all&model=演示模型');
+ for (const metric of ['total_tokens','conversations','messages']) {
+ const params = new URLSearchParams(analytics.analyticsViewSearch({...view,metric},'workspace-test'));
+ assert.equal(params.get('workspace'),'workspace-test');assert.equal(params.get('model'),'演示模型');
+ }
+ });
+
+ test('自然周和自然月聚合保留边界，纵轴有零和足够的整数刻度', () => {
+ const weeks = analytics.buildTimeline([point('2026-01-01',1,8)],{from:'2026-01-01',to:'2026-04-01'});
+ assert.equal(weeks[0].unit,'week');assert.equal(weeks[0].to,'2026-01-04');assert.equal(weeks[1].from,'2026-01-05');
+ const months = analytics.buildTimeline([point('2024-02-29',1,8)],{from:'2024-02-13',to:'2026-04-01'});
+ assert.equal(months[0].unit,'month');assert.equal(months[0].to,'2024-02-29');assert.equal(months[1].from,'2024-03-01');
+ for(const peak of [0,1,3,19,28000,123456789]) {const scale=analytics.chartScale(peak);assert.equal(scale.ticks[0],0);assert.ok(scale.max>=peak);assert.ok(scale.ticks.every(Number.isInteger));}
+ });

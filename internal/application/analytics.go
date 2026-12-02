@@ -13,23 +13,25 @@ import (
 
 // AnalyticsReport 是工作区统计的只读投影，所有数值都来自最近一次 inventory。
 type AnalyticsReport struct {
-	ReadOnly          bool              `json:"read_only"`
-	GeneratedAt       time.Time         `json:"generated_at"`
-	FileCount         int               `json:"file_count"`
-	TotalBytes        int64             `json:"total_bytes"`
-	ConversationCount int               `json:"conversation_count"`
-	StableCount       int               `json:"stable_count"`
-	BlockedCount      int               `json:"blocked_count"`
-	TokenUsage        domain.TokenUsage `json:"token_usage"`
-	MessageCount      int               `json:"message_count"`
-	TurnCount         int               `json:"turn_count"`
-	Daily             []DailyUsage      `json:"daily"`
-	Monthly           []DailyUsage      `json:"monthly"`
-	Models            []NamedCount      `json:"models"`
-	Projects          []NamedCount      `json:"projects"`
-	Statuses          []NamedCount      `json:"statuses"`
-	LargestSessions   []NamedCount      `json:"largest_sessions"`
-	RecoverableBytes  int64             `json:"recoverable_storage_bytes"`
+	ReadOnly            bool              `json:"read_only"`
+	GeneratedAt         time.Time         `json:"generated_at"`
+	FileCount           int               `json:"file_count"`
+	AssociatedBytes     int64             `json:"associated_bytes"`
+	AssociatedFileCount int               `json:"associated_file_count"`
+	TotalBytes          int64             `json:"total_bytes"`
+	ConversationCount   int               `json:"conversation_count"`
+	StableCount         int               `json:"stable_count"`
+	BlockedCount        int               `json:"blocked_count"`
+	TokenUsage          domain.TokenUsage `json:"token_usage"`
+	MessageCount        int               `json:"message_count"`
+	TurnCount           int               `json:"turn_count"`
+	Daily               []DailyUsage      `json:"daily"`
+	Monthly             []DailyUsage      `json:"monthly"`
+	Models              []NamedCount      `json:"models"`
+	Projects            []NamedCount      `json:"projects"`
+	Statuses            []NamedCount      `json:"statuses"`
+	LargestSessions     []NamedCount      `json:"largest_sessions"`
+	RecoverableBytes    int64             `json:"recoverable_storage_bytes"`
 }
 
 // DailyUsage 是按对话更新时间聚合的趋势点；未知日期不会伪造为当天。
@@ -43,10 +45,13 @@ type DailyUsage struct {
 
 // NamedCount 是模型、项目和状态分布的最小投影。
 type NamedCount struct {
-	Name        string `json:"name"`
-	Count       int    `json:"count"`
-	TotalTokens int64  `json:"total_tokens,omitempty"`
-	TotalBytes  int64  `json:"total_bytes,omitempty"`
+	ConversationID string `json:"conversation_id,omitempty"`
+	Title          string `json:"title,omitempty"`
+	CWD            string `json:"cwd,omitempty"`
+	Name           string `json:"name"`
+	Count          int    `json:"count"`
+	TotalTokens    int64  `json:"total_tokens,omitempty"`
+	TotalBytes     int64  `json:"total_bytes,omitempty"`
 }
 
 // MaintenanceReport 是临时文件、缓存、日志和 SQLite 辅助文件的只读候选清单。
@@ -82,6 +87,7 @@ func BuildAnalytics(report domain.InventoryReport) AnalyticsReport {
 		result.TotalBytes += file.SizeBytes
 	}
 	assetBytes := make(map[string]int64, len(report.Files))
+	associatedPaths := make(map[string]bool)
 	for _, file := range report.Files {
 		assetBytes[file.RelativePath] = file.SizeBytes
 	}
@@ -119,6 +125,11 @@ func BuildAnalytics(report domain.InventoryReport) AnalyticsReport {
 			projectAssets[project] = seenPaths
 		}
 		for _, path := range assetPaths {
+			if value, exists := assetBytes[path]; exists && !associatedPaths[path] {
+				associatedPaths[path] = true
+				result.AssociatedBytes += value
+				result.AssociatedFileCount++
+			}
 			if _, ok := seenPaths[path]; ok {
 				continue
 			}
@@ -134,7 +145,7 @@ func BuildAnalytics(report domain.InventoryReport) AnalyticsReport {
 			seenSessionPaths[assetPath] = struct{}{}
 			sessionBytes += assetBytes[assetPath]
 		}
-		largest = append(largest, NamedCount{Name: conversation.ID, Count: 1, TotalTokens: conversation.TokenUsage.TotalTokens, TotalBytes: sessionBytes})
+		largest = append(largest, NamedCount{Name: conversation.ID, ConversationID: conversation.ID, Title: conversation.Title, CWD: conversation.CWD, Count: 1, TotalTokens: conversation.TokenUsage.TotalTokens, TotalBytes: sessionBytes})
 
 		statusCount := ensureNamedCount(statuses, string(conversation.Status))
 		statusCount.Count++

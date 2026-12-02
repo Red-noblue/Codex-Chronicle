@@ -21,6 +21,7 @@
   import NavigationIcon from './NavigationIcon.svelte';
   import SettingsPage from './settings/SettingsPage.svelte';
   import SettingsPanel from './settings/SettingsPanel.svelte';
+  import MCPSettings from './settings/MCPSettings.svelte';
   import type { Density } from './settings/settings-view-types';
   import WorkspaceSettingsPanels from './settings/WorkspaceSettingsPanels.svelte';
   import SystemSettingsPanels from './settings/SystemSettingsPanels.svelte';
@@ -61,6 +62,7 @@
   import ConversationExportDialog from './sessions/ConversationExportDialog.svelte';
   import KeyboardShortcutsDialog from './sessions/KeyboardShortcutsDialog.svelte';
   import { resolveShortcut } from './sessions/shortcuts';
+  import { isNativeKeyboardTarget, keepModalTabFocus, moveDirectionalFocus } from './keyboard-navigation';
 
   const auth = createAuthController(apiFetch, startApplication, (message) => { workbench.state.errorMessage = message; });
   const updates = createUpdateController(apiFetch, formatTime);
@@ -178,8 +180,17 @@
     }, 2_000);
     const handleVisibility = () => { if (document.visibilityState === 'visible') { markUserActivity(); handleFocus(); reportUpdateActivity(); } };
     const handleGlobalKeydown = (event: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
-      if (isEditableTarget(event.target)) {
+      if (event.defaultPrevented || event.isComposing) return;
+      const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
+      if (dialog) { keepModalTabFocus(event, dialog); moveDirectionalFocus(event, dialog); return; }
+      if (isNativeKeyboardTarget(event.target)) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          document.querySelector<HTMLInputElement>('.global-search input')?.focus();
+        }
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
           event.preventDefault();
           document.querySelector<HTMLInputElement>('.global-search input')?.focus();
@@ -189,15 +200,19 @@
       const shortcut = resolveShortcut(event.key, { editable: false, dialogOpen: false });
       const targetElement = event.target as Element | null;
       const focusedConversation = targetElement?.closest('.conversation-row');
-      if (targetElement?.closest('button, a, summary, [role="button"]') && !focusedConversation && shortcut !== 'help' && shortcut !== 'search') return;
+      if (focusedConversation && (shortcut === 'move-up' || shortcut === 'move-down') && !event.shiftKey) {
+        event.preventDefault();
+        void workbench.moveConversationSelection(shortcut === 'move-up' ? -1 : 1, focusedConversation.getAttribute('data-conversation-id') || undefined);
+        return;
+      }
+      if (moveDirectionalFocus(event)) return;
+      if (targetElement?.closest('button, a, summary, input, [role="button"], [role="checkbox"], [role="switch"]') && !focusedConversation && shortcut !== 'help' && shortcut !== 'search') return;
       if (shortcut === 'help') { event.preventDefault(); shortcutsOpen = true; return; }
       if (shortcut === 'search') { event.preventDefault(); document.querySelector<HTMLInputElement>('.global-search input')?.focus(); return; }
       if (shortcut === 'close-drawer') {
         if (workbench.state.conversationFiltersOpen) { event.preventDefault(); workbench.state.conversationFiltersOpen = false; return; }
         if (activeWorkspace === 'sessions' && workbench.state.compactPane === 'detail') { event.preventDefault(); selectWorkspaceView('sessions'); return; }
       }
-      if (activeWorkspace === 'sessions' && shortcut === 'move-up') { event.preventDefault(); void workbench.moveConversationSelection(-1); return; }
-      if (activeWorkspace === 'sessions' && shortcut === 'move-down') { event.preventDefault(); void workbench.moveConversationSelection(1); return; }
       if (activeWorkspace === 'sessions' && shortcut === 'open' && workbench.state.compactPane === 'sessions' && workbench.state.selectedConversation) { event.preventDefault(); navigateToRoute({ page: 'session', conversationID: workbench.state.selectedConversation.id }, false); return; }
       if (activeWorkspace === 'sessions' && shortcut === 'select' && workbench.state.compactPane === 'sessions' && workbench.state.selectedConversation) {
         event.preventDefault();
@@ -205,13 +220,10 @@
         workbench.toggleConversationSelection(id, !workbench.selectionController.state.selectedConversationIDs.has(id));
         return;
       }
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        document.querySelector<HTMLInputElement>('.global-search input')?.focus();
-      } else if ((event.key === 'j' || event.key === 'ArrowDown') && activeWorkspace === 'sessions') {
+      if (event.key === 'j' && activeWorkspace === 'sessions') {
         event.preventDefault();
         void workbench.moveConversationSelection(1);
-      } else if ((event.key === 'k' || event.key === 'ArrowUp') && activeWorkspace === 'sessions') {
+      } else if (event.key === 'k' && activeWorkspace === 'sessions') {
         event.preventDefault();
         void workbench.moveConversationSelection(-1);
       } else if (event.key === 'Enter' && activeWorkspace === 'sessions' && workbench.state.compactPane === 'sessions' && workbench.state.selectedConversation) {
@@ -354,11 +366,6 @@
   function setDensity(value: Density) {
     density = value;
     void savePreference('codex-chronicle.density.v1', value);
-  }
-
-  function isEditableTarget(target: EventTarget | null) {
-    const element = target as HTMLElement | null;
-    return Boolean(element && typeof element.closest === 'function' && element.closest('input, textarea, select, [contenteditable="true"]'));
   }
 
   async function startApplicationWhenAuthorized() {
@@ -701,6 +708,7 @@
   </LibraryDrawer>
   {:else if activeWorkspace === 'analytics'}
     <AnalyticsPage
+      workspaceID={workspaceRegistry.state.currentWorkspace?.id || ''} onConversation={(id) => navigateToRoute({ page: 'session', conversationID: id })}
       overview={report?.analytics ?? null}
       sourceRoot={workspaceRegistry.state.currentWorkspace?.root || report?.root || ''}
       sourceName={workspaceRegistry.state.currentWorkspace?.name || '当前工作区'}
@@ -757,6 +765,7 @@
           {#if workspaceScopeReady}<CompatibilitySettings root={workspaceRegistry.state.currentWorkspace?.root || report?.root || ''} request={apiFetch} bind:helpText={workbench.state.compatibilityHelp} on:policychange={event => workbench.applySourcePolicy(event.detail.root, event.detail.policy)} />{:else}<p role="status">{workspaceRegistry.state.workspaceMessage || '正在连接当前工作区…'}</p>{/if}
         </SettingsPanel>
       {/if}
+      {#if visibleIDs.includes('mcp')}{#if workspaceScopeReady}<MCPSettings request={apiFetch} scope={workspaceRegistry.state.currentWorkspace?.id || ''} />{:else}<SettingsPanel id="mcp"><p role="status">正在连接工作区…</p></SettingsPanel>{/if}{/if}
       <PlatformCapabilitiesPanel {visibleIDs} platformCapabilities={platform.state.platformCapabilities} platformCapabilitiesLoading={platform.state.platformCapabilitiesLoading} platformCapabilitiesMessage={platform.state.platformCapabilitiesMessage} {platformCapabilityLabels} onRefresh={loadPlatformCapabilities} />
     </SettingsPage>
   {:else}
@@ -799,7 +808,7 @@
       />
   </main>
 
-  <SessionFiltersDrawer {workbench} />
+  <SessionFiltersDrawer {workbench} request={apiFetch} scope={workspaceRegistry.state.currentWorkspace?.root || ''} />
   <ConversationExportDialog bind:open={workbench.exportState.open} title={workbench.exportState.title} selectedIDs={workbench.exportState.ids} {apiFetch} />
   <KeyboardShortcutsDialog bind:open={shortcutsOpen} />
   <OperationDrawers

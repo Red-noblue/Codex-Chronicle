@@ -203,3 +203,52 @@ func TestRemoveConversationDerivedRetainsAnnotationsUntilConversationReturns(t *
 		t.Fatalf("派生数据移除路径恢复后标注未保留: item=%+v want=%+v err=%v", items[id], want, err)
 	}
 }
+
+func TestConversationTagsReuseWorkspaceCatalog(t *testing.T) {
+	archive, err := Open(t.Context(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	for _, item := range []struct {
+		root, id string
+		tags     []string
+	}{
+		{"/a", "1", []string{"论文书写", "Review", "100%"}}, {"/a", "2", []string{"论文书写", "review"}}, {"/b", "3", []string{"其他工作区"}},
+	} {
+		if _, err := archive.SaveConversationAnnotation(t.Context(), item.root, item.id, false, "", item.tags); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tags, more, err := archive.ConversationTags(t.Context(), "/a", "论文", 20)
+	if err != nil || more || len(tags) != 1 || tags[0].Name != "论文书写" || tags[0].Count != 2 {
+		t.Fatalf("tags=%+v more=%v err=%v", tags, more, err)
+	}
+	tags, more, err = archive.ConversationTags(t.Context(), "/a", "", 1)
+	if err != nil || !more || len(tags) != 1 {
+		t.Fatalf("分页失败: %+v %v %v", tags, more, err)
+	}
+	tags, _, err = archive.ConversationTags(t.Context(), "/a", "%", 20)
+	if err != nil || len(tags) != 1 || tags[0].Name != "100%" {
+		t.Fatalf("通配符应作为文字: %+v %v", tags, err)
+	}
+	tags, _, err = archive.ConversationTags(t.Context(), "/b", "", 20)
+	if err != nil || len(tags) != 1 || tags[0].Name != "其他工作区" {
+		t.Fatalf("工作区泄漏: %+v %v", tags, err)
+	}
+}
+
+func TestSaveConversationAnnotationReusesExistingTagSpelling(t *testing.T) {
+	archive, err := Open(t.Context(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	if _, err = archive.SaveConversationAnnotation(t.Context(), "/a", "1", false, "", []string{"Review"}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := archive.SaveConversationAnnotation(t.Context(), "/a", "2", false, "", []string{"review"})
+	if err != nil || len(saved.Tags) != 1 || saved.Tags[0] != "Review" {
+		t.Fatalf("同名标签未复用: %+v %v", saved, err)
+	}
+}

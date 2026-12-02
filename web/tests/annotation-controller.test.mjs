@@ -18,13 +18,13 @@ test('批量读取和保存收藏标签备注，回写后刷新组合筛选列�
   await controller.loadMany(['c1', 'c2']);
   assert.equal(controller.state.items.c1.favorite, true);
   await controller.select('c1');
-  assert.equal(controller.state.draftTags, '发布, 复查');
-  controller.state.draftTags = '发布，回归';
+  assert.deepEqual(controller.state.draftTags, ['发布', '复查']);
+  controller.state.draftTags = ['发布', '回归'];
   controller.state.draftNote = '验证完成';
   await controller.save('c1');
   assert.deepEqual(JSON.parse(calls.at(-1)[2]), { favorite: true, tags: ['发布', '回归'], note: '验证完成' });
   assert.deepEqual(refreshed, ['/fixture']);
-  assert.match(controller.state.message, /不会写入 Codex 源目录/);
+  assert.equal(controller.state.message, '已保存');
 });
 
 test('切换工作区后迟到读取不覆盖新会话草稿', async () => {

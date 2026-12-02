@@ -26,7 +26,7 @@
           <button class="auth-primary" type="submit" disabled={state.authLoading || !state.authPassword}>{state.authLoading ? '登录中…' : '登录'}</button>
         </form>
       {/if}
-      {#if state.authMessage}<div class="auth-message">{state.authMessage}</div>{/if}
+      {#if state.authMessage}<div class="auth-message" role="alert">{state.authMessage}</div>{/if}
       <small class="auth-help">绑定成功后，后续可使用本地账户密码获取新的会话令牌。</small>
     </section>
   </main>
