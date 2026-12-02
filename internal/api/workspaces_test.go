@@ -27,6 +27,8 @@ func TestWorkspaceDiscoveryAndFirstAddRemainReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer server.CloseWorkspaceStores()
+	defer server.Close()
 	handler := server.Handler()
 	getDiscovery := func() []struct {
 		workspace.CodexHomeCandidate
@@ -75,6 +77,8 @@ func TestWorkspaceDiscoveryAndFirstAddRemainReadOnly(t *testing.T) {
 	if err != nil || restarted.currentRoot() != root {
 		t.Fatalf("restart lost source: %v", err)
 	}
+	defer restarted.CloseWorkspaceStores()
+	defer restarted.Close()
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) != 1 || entries[0].Name() != "sessions" {
 		t.Fatalf("source was changed: %+v err=%v", entries, err)

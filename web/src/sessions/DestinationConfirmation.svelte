@@ -20,8 +20,8 @@
   }
 </script>
 
-<dialog class="destination-dialog" bind:this={dialog} aria-label="检查处理目的地" on:cancel={() => open = false} on:close={() => open = false}>
-  <header><div><h2>检查处理目的地</h2><p>先用模拟样本确认位置，再返回影响预览。</p></div><button class="destination-close" type="button" aria-label="关闭目的地检查" on:click={() => open = false}><X aria-hidden="true" /></button></header>
+<dialog class="destination-dialog" bind:this={dialog} aria-label="检查处理目的地" aria-labelledby="destination-title" aria-describedby="destination-description" on:cancel={() => open = false} on:close={() => open = false}>
+  <header><div><h2 id="destination-title">检查处理目的地</h2><p id="destination-description">先用模拟样本确认位置，再返回影响预览。</p></div><button class="destination-close" type="button" aria-label="关闭目的地检查" on:click={() => open = false}><X aria-hidden="true" /></button></header>
   <div class="destination-body" aria-busy={busy}>
     {#if status}
       {#if needsTrash}
@@ -54,8 +54,9 @@
 </dialog>
 
 <style>
-  .destination-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); background: var(--bg-surface); color: var(--text-primary); box-shadow: var(--shadow); overflow: auto; }
-  .destination-dialog::backdrop { background: var(--overlay-backdrop, #0008); }
+   .destination-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-dialog); background: var(--bg-surface); color: var(--text-primary); box-shadow: var(--overlay-shadow); overflow: hidden; }
+   .destination-dialog[open] { display: flex; flex-direction: column; }
+   .destination-dialog::backdrop { background: var(--overlay-backdrop); }
   header, footer { display: flex; align-items: start; gap: var(--space-3); padding: var(--space-4); }
   header { border-bottom: 1px solid var(--border); }
   header > div { flex: 1; min-width: 0; }
@@ -66,7 +67,7 @@
   button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); cursor: pointer; }
   .destination-close { width: var(--control-md); height: var(--control-md); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-secondary); }
   .destination-close:hover { background: var(--bg-hover); }
-  .destination-body { display: grid; gap: var(--space-4); padding: var(--space-4); }
+   .destination-body { display: grid; flex: 1 1 auto; gap: var(--space-4); min-height: 0; overflow: auto; padding: var(--space-4); }
   .destination-section { display: grid; min-width: 0; gap: var(--space-2); }
   .destination-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
   .destination-heading > span { flex-shrink: 0; font-size: var(--font-caption); color: var(--text-muted); }
@@ -82,10 +83,11 @@
   summary { cursor: pointer; }
   label { display: block; margin-top: var(--space-3); }
   input { width: 100%; min-width: 0; margin: var(--space-2) 0; padding: var(--space-2); border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--bg-subtle); color: var(--text-primary); font: inherit; font-size: var(--font-caption); }
-  .destination-message { padding: var(--space-3); border-radius: var(--radius-control); background: var(--bg-hover); }
-  footer { align-items: center; border-top: 1px solid var(--border); }
+   .destination-message { padding: var(--space-3); border-radius: var(--radius-control); background: var(--bg-hover); }
+   .destination-empty { display: grid; justify-items: center; gap: var(--space-3); min-height: 12rem; align-content: center; padding: var(--space-4); text-align: center; }
+   footer { flex-shrink: 0; align-items: center; border-top: 1px solid var(--border); }
   footer small { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--font-caption); line-height: 1.5; }
   footer button { flex-shrink: 0; }
-  button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+   button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
   @media (max-width: 420px) { footer { flex-wrap: wrap; } footer small { flex-basis: 100%; } }
 </style>

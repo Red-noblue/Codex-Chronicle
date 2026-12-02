@@ -18,6 +18,7 @@ export const settingsCategories: { id: SettingsCategory; label: string; descript
 ];
 
 export const settingsItems = {
+  mcp: { category: 'system', title: 'MCP 只读集成', description: '让本机 AI 客户端搜索和阅读当前工作区。', scope: '当前工作区 · 不增加端口', keywords: 'MCP stdio AI 客户端 接入 配置 只读 协议 工具 诊断' },
   density: { category: 'appearance', title: '界面密度', description: '调整会话列表与模块留白，正文字号保持不变。', scope: '服务设备 · 自动保存', keywords: '外观 紧凑 舒适 阅读 字体 间距 布局 density' },
   workspaces: { category: 'workspaces', title: '工作区目录', description: '识别 Codex 数据目录，或手动添加其他读取源。', scope: '服务设备 · 自动保存', keywords: '目录 路径 注册 识别 自动 CODEX_HOME 源根 数据库 archive.db workspace' },
   searchIndex: { category: 'search-index', title: '索引管理', description: '选择索引内容和空间预算。', scope: '当前工作区', keywords: '搜索 索引 空间 预算 容量 清理 增量 存储 性能 search index' },

@@ -22,8 +22,9 @@ export function parseAnalyticsView(search: string): AnalyticsView {
   };
 }
 
-export function analyticsViewSearch(view: AnalyticsView): string {
+export function analyticsViewSearch(view: AnalyticsView, workspaceID = ''): string {
   const params = new URLSearchParams();
+  if (workspaceID) params.set('workspace', workspaceID);
   if (view.range !== '30d') params.set('range', view.range);
   if (view.metric !== 'total_tokens') params.set('metric', view.metric);
   if (view.range === 'custom') {
@@ -64,20 +65,38 @@ export function buildTimeline(daily: DailyUsage[], selection: Pick<AnalyticsSele
   if (!first || !last || !validDate(first) || !validDate(last) || first > last) return [];
   const start = stamp(first), end = stamp(last);
   const days = Math.round((end - start) / day) + 1;
-  const step = Math.max(1, Math.ceil(days / 60));
-  const buckets = Array.from({ length: Math.ceil(days / step) }, (_, index): TrendBucket => ({
-    from: iso(start + index * step * day),
-    to: iso(Math.min(end, start + ((index + 1) * step - 1) * day)),
-    days: Math.min(step, days - index * step),
-    total_tokens: 0, conversations: 0, messages: 0, turns: 0
-  }));
+  const unit = days <= 60 ? 'day' : days <= 366 ? 'week' : 'month';
+  const months = (new Date(end).getUTCFullYear() - new Date(start).getUTCFullYear()) * 12 + new Date(end).getUTCMonth() - new Date(start).getUTCMonth() + 1;
+  const step = unit === 'month' ? Math.max(1, Math.ceil(months / 60)) : 1;
+  const buckets: TrendBucket[] = [];
+  let cursor = start;
+  while (cursor <= end) {
+    const date = new Date(cursor);
+    let next = cursor + day;
+    if (unit === 'week') next = cursor + (8 - (date.getUTCDay() || 7)) * day;
+    if (unit === 'month') { date.setUTCDate(1); date.setUTCMonth(date.getUTCMonth() + step); next = date.getTime(); }
+    const last = Math.min(end, next - day);
+    buckets.push({ from: iso(cursor), to: iso(last), days: Math.round((last - cursor) / day) + 1, unit, step, total_tokens: 0, conversations: 0, messages: 0, turns: 0 });
+    cursor = last + day;
+  }
+  let index = 0;
   for (const point of known) {
     if (point.date < first || point.date > last) continue;
-    const bucket = buckets[Math.floor((stamp(point.date) - start) / day / step)];
+    while (index < buckets.length - 1 && point.date > buckets[index].to) index += 1;
+    const bucket = buckets[index];
     bucket.total_tokens += point.total_tokens;
     bucket.conversations += point.conversations;
     bucket.messages += point.messages;
     bucket.turns += point.turns;
   }
   return buckets;
+}
+
+// 中文说明：纵轴从零开始，选择整洁的整数刻度；零值或缺失数据不伪造非零柱高。
+export function chartScale(peak: number): { max: number; ticks: number[] } {
+  const value = Number.isFinite(peak) ? Math.max(1, peak) : 1;
+  const raw = value / 4, power = 10 ** Math.floor(Math.log10(raw));
+  const ratio = raw / power;
+  const step = Math.max(1, (ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10) * power);
+  return { max: step * 4, ticks: [0, 1, 2, 3, 4].map(index => index * step) };
 }

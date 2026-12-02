@@ -267,6 +267,64 @@ func TestRecoverRestoresInterruptedJSONLRepair(t *testing.T) {
 	}
 }
 
+func TestRecoverWithOptionsRevalidatesChangedRepairTargets(t *testing.T) {
+	original := []byte("original file bytes\n")
+	repaired := []byte("repaired file bytes\n")
+	for _, test := range []struct {
+		name            string
+		current         []byte
+		cancel          bool
+		wantError       string
+		wantCurrent     []byte
+		wantNeedsReview bool
+	}{
+		{name: "修复版本可回滚", current: repaired, wantCurrent: original},
+		{name: "已恢复原版本保持不变", current: original, wantCurrent: original},
+		{name: "外部修改不会被覆盖", current: []byte("new user bytes\n"), wantCurrent: []byte("new user bytes\n"), wantError: "再次修改", wantNeedsReview: true},
+		{name: "取消时不触碰目标", current: repaired, wantCurrent: repaired, wantError: context.Canceled.Error(), cancel: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			target := filepath.Join(root, "rollout.jsonl")
+			if err := os.WriteFile(target, test.current, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			backup := filepath.Join(t.TempDir(), "original.jsonl")
+			if err := os.WriteFile(backup, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			operationID := "maintenance-recovery-table"
+			plan := Plan{Version: 1, OperationID: operationID, Root: root, Status: PlanPrepared, WriteEnabled: true}
+			journalPath := filepath.Join(t.TempDir(), operationID+".journal.json")
+			entry := journal{Version: 1, OperationID: operationID, Phase: PhaseApplied, Plan: plan, Backups: []BackupRecord{{
+				RelativePath: "rollout.jsonl", BackupPath: backup,
+				OriginalSHA256: sha256Hex(original), RepairedSHA256: sha256Hex(repaired), OriginalSizeBytes: int64(len(original)),
+			}}}
+			if err := writeJSONAtomic(journalPath, entry, true); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			if test.cancel {
+				cancelled, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = cancelled
+			}
+			result, err := RecoverWithOptions(ctx, journalPath, RecoverOptions{})
+			if test.wantError == "" {
+				if err != nil || result.NeedsReview {
+					t.Fatalf("recovery result=%+v err=%v", result, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.wantError) || result.NeedsReview != test.wantNeedsReview {
+				t.Fatalf("recovery result=%+v err=%v, want error %q and needs_review=%v", result, err, test.wantError, test.wantNeedsReview)
+			}
+			actual, readErr := os.ReadFile(target)
+			if readErr != nil || string(actual) != string(test.wantCurrent) {
+				t.Fatalf("target=%q err=%v, want %q", actual, readErr, test.wantCurrent)
+			}
+		})
+	}
+}
+
 type failingTrash struct {
 	delegate  platform.TrashProvider
 	failAfter int

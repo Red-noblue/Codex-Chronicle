@@ -145,7 +145,10 @@ func DiscoverJournals(ctx context.Context, directory string) ([]RecoveryCandidat
 	entries, err := os.ReadDir(directory)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return candidates, errors
+			// Windows 读取普通文件也可能返回路径不存在；仅真正缺失的目录可以视为空。
+			if _, statErr := os.Lstat(directory); os.IsNotExist(statErr) {
+				return candidates, errors
+			}
 		}
 		return candidates, []string{fmt.Sprintf("读取 journal 目录失败：%v", err)}
 	}

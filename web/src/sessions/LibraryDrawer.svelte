@@ -5,17 +5,25 @@
   export let title: string;
   export let description = '';
   let dialog: HTMLDialogElement;
+  let previousFocus: HTMLElement | null = null;
+
+  function restoreFocus() {
+    const target = previousFocus;
+    previousFocus = null;
+    target?.focus();
+  }
 
   $: if (dialog) {
     if (open && !dialog.open) {
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
       dialog.querySelector<HTMLButtonElement>('.library-drawer-heading button')?.focus();
     }
-    else if (!open && dialog.open) dialog.close();
+    else if (!open && dialog.open) { dialog.close(); restoreFocus(); }
   }
 </script>
 
-<dialog class="library-drawer-overlay" bind:this={dialog} aria-label={title} on:cancel={() => open = false} on:close={() => open = false}>
+<dialog class="library-drawer-overlay" bind:this={dialog} aria-label={title} on:cancel={() => open = false} on:close={() => { open = false; restoreFocus(); }}>
   <button type="button" class="library-drawer-dismiss-area" tabindex="-1" aria-label={`点击空白处关闭${title}`} on:click={() => open = false}></button>
   <section class="library-drawer">
     <header class="library-drawer-heading">

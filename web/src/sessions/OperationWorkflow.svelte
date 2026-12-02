@@ -44,7 +44,7 @@
     : `下一步：查看影响（${count} 项）`;
 </script>
 
-<section class="operation-workflow" aria-label="处理步骤">
+<section class="operation-workflow" aria-label="处理步骤" aria-busy={loading || confirming || running}>
   <ol aria-label="操作流程">
     {#each steps as step, index}
       <li class:current={current === index + 1} class:complete={current > index + 1} aria-current={current === index + 1 ? 'step' : undefined}>

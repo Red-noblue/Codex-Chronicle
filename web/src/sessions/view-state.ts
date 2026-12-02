@@ -21,17 +21,19 @@ export type FilterSnapshot = {
   minBytes: string;
   maxBytes: string;
   diagnostics: string;
+  favorite: string;
+  tag: string;
 };
 export type SessionDetailView = 'reading' | 'technical';
 
 const queryFields: Record<keyof FilterSnapshot, string> = {
   search: 'search', searchScope: 'search_scope', status: 'status', query: 'q', cwd: 'cwd', model: 'model',
   modelExact: 'model_exact', cwdExact: 'cwd_exact', from: 'from', to: 'to', minTokens: 'min_tokens', maxTokens: 'max_tokens',
-  minBytes: 'min_bytes', maxBytes: 'max_bytes', diagnostics: 'diagnostics'
+  minBytes: 'min_bytes', maxBytes: 'max_bytes', diagnostics: 'diagnostics', favorite: 'favorite', tag: 'tag'
 };
 
 export function emptySessionFilters(): FilterSnapshot {
-  return { search: '', searchScope: '', status: '全部状态', query: '', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '' };
+  return { search: '', searchScope: '', status: '全部状态', query: '', cwd: '', model: '', modelExact: '', cwdExact: '', from: '', to: '', minTokens: '', maxTokens: '', minBytes: '', maxBytes: '', diagnostics: '', favorite: '', tag: '' };
 }
 
 export function parseSessionView(search: string): { filters: FilterSnapshot; detail: SessionDetailView } {
@@ -48,6 +50,8 @@ export function parseSessionView(search: string): { filters: FilterSnapshot; det
     if (!/^\d{4}-\d{2}-\d{2}$/.test(filters[field])) filters[field] = '';
   }
   if (!['true', 'false'].includes(filters.diagnostics)) filters.diagnostics = '';
+  if (!['true', 'false'].includes(filters.favorite)) filters.favorite = '';
+  if ([...filters.tag].length > 40) filters.tag = '';
   filters.searchScope = filters.search ? parseSearchScope(filters.searchScope) : '';
   if (filters.modelExact !== 'true' || !filters.model) filters.modelExact = '';
   if (filters.cwdExact !== 'true' || !filters.cwd) filters.cwdExact = '';

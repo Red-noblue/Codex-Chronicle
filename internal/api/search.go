@@ -104,13 +104,18 @@ func (s *Server) searchHandler(writer http.ResponseWriter, request *http.Request
 	hasScope := conversationScope != (conversationFilter{})
 	scopedPaths := make(map[string]bool)
 	byID := make(map[string]domain.ConversationSummary)
+	annotationIDs, annotationErr := s.annotationFilterIDs(ctx, root, snapshot.Report.Conversations, conversationScope)
+	if annotationErr != nil {
+		fail(http.StatusServiceUnavailable, annotationErr)
+		return
+	}
 	if hasScope || emit != nil {
 		var sizeByPath map[string]int64
 		if conversationScope.MinBytes > 0 || conversationScope.MaxBytes > 0 {
 			sizeByPath = fileSizeMap(snapshot.Report.Files)
 		}
 		for _, item := range snapshot.Report.Conversations {
-			if !conversationMatchesFilter(item, conversationScope, sizeByPath) {
+			if !annotationIDs[item.ID] || !conversationMatchesFilter(item, conversationScope, sizeByPath) {
 				continue
 			}
 			if emit != nil {

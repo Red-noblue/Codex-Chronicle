@@ -268,6 +268,12 @@ h1 { margin: 1px 0 0; font-size: var(--font-title); font-weight: 650; }
 .github-repository-create input { width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-control); padding: 6px 7px; outline: none; background: var(--bg-subtle); color: var(--text-primary); font-size: var(--font-caption); }
 .github-repository-create input:focus { border-color: var(--accent); }
 .github-repository-create .secondary-button { font-size: var(--font-caption); }
+@media (max-width: 799px) {
+  .github-list-toolbar { flex-wrap: wrap; }
+  .github-archive-row { display: grid; align-items: start; }
+  .github-archive-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .github-archive-actions button { min-width: 0; }
+}
 .maintenance-summary { padding-top: 12px; }
 .maintenance-callout { display: grid; gap: 4px; margin-top: 7px; padding: 9px; border: 1px solid var(--warning-border); border-radius: var(--radius-card); background: var(--bg-subtle); color: var(--warning); font-size: var(--font-caption); line-height: 1.4; }
 .maintenance-callout span { color: var(--warning); }
@@ -693,8 +699,8 @@ body { overflow-x: hidden; }
 .topbar { position: relative; z-index: 3; }
 
 /* 中文说明：为键盘用户、长标识和窄屏危险操作提供统一的可见反馈与收束布局。 */
-:where(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.conversation-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: var(--radius-control); }
+:where(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.conversation-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; border-radius: var(--radius-control); }
 .status-pill.stale, .status-pill.needs_review { color: var(--warning); border-color: var(--warning-border); background: var(--warning-bg); }
 .status-pill.active { color: var(--success); border-color: var(--success-border); background: var(--success-bg); }
 .live-read-banner.live-read-stale { border-bottom-color: var(--warning-border); background: var(--warning-bg); }
@@ -735,6 +741,13 @@ body { overflow-x: hidden; }
 .global-search .search-clear { display: grid; flex: 0 0 auto; place-items: center; width: 1.5rem; min-height: 1.5rem; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-secondary); cursor: pointer; font-size: var(--font-body); line-height: 1; }
 .global-search .search-clear:hover { background: var(--bg-hover); color: var(--text-primary); }
 @media (pointer: coarse) { .global-search .search-clear { width: var(--control-touch); min-height: var(--control-touch); } }
+
+:where(.conversation-annotation, .library-drawer-overlay, .conversation-export-dialog, .shortcut-dialog, .analytics-enhanced-stats, .settings-page, .auth-gate) ::selection { background: var(--bg-selected); color: var(--text-primary); }
+:where(.conversation-annotation, .library-drawer-overlay, .conversation-export-dialog, .settings-page, .auth-gate) :where(input, select, textarea) { caret-color: var(--focus-ring); accent-color: var(--accent-solid); }
+:where(.conversation-annotation, .library-drawer-overlay, .conversation-export-dialog, .shortcut-dialog, .analytics-enhanced-stats, .settings-page, .auth-gate) { scrollbar-color: var(--border-strong) var(--bg-subtle); }
+.conversation-export-dialog .primary-button { display: inline-flex; align-items: center; justify-content: center; min-width: 7rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--accent-solid); border-radius: var(--radius-control); background: var(--accent-solid); color: var(--on-accent); font-size: var(--font-ui); cursor: pointer; }
+.conversation-export-dialog .primary-button:hover:not(:disabled) { background: var(--accent-solid-hover); border-color: var(--accent-solid-hover); }
+.conversation-export-dialog .primary-button:disabled { opacity: .6; cursor: not-allowed; }
 .list-heading { gap: 10px; }
 .list-heading > div:first-child { min-width: 0; }
 .list-count { color: var(--text-secondary); font-size: var(--font-caption); font-weight: 500; }
