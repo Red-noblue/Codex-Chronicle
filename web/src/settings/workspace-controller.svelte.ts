@@ -93,7 +93,11 @@ export function createWorkspaceController(apiFetch: typeof fetch, options: {
       state.workspaceName = '';
       state.workspaceRoot = '';
       state.workspaceArchiveDB = '';
-      if (body.workspace) await options.selectWorkspace(body.workspace.id, true);
+      if (body.workspace) {
+        const created = body.workspace;
+        state.workspaces = [...state.workspaces.filter(item => item.id !== created.id), created];
+        await options.selectWorkspace(created.id, true);
+      }
     } catch (error) {
       state.workspaceMessage = error instanceof Error ? error.message : '无法添加工作区';
     } finally {

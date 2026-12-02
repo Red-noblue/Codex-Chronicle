@@ -474,6 +474,7 @@
         if (workspaceRegistry.state.currentWorkspace?.id !== workspace) return;
         if (lastViewState?.server_epoch === state.server_epoch && state.revision < lastViewState.revision) return;
         const previous = lastViewState;
+        const annotationsChanged = Boolean(previous && (previous.server_epoch !== state.server_epoch || previous.annotation_revision !== state.annotation_revision));
         const changed = Boolean(previous && (previous.server_epoch !== state.server_epoch || previous.write_generation !== state.write_generation));
         if (previous && previous.server_epoch !== state.server_epoch) {
           workspaceRequests.abort(); workspaceRequests = new AbortController(); workspaceRequestVersion += 1;
@@ -499,6 +500,7 @@
           }
           void workbench.pending.loadRecoveryItems();
         }
+        if (!activeWrite && annotationsChanged) await workbench.refreshAnnotations();
       }
     });
   }
@@ -793,7 +795,7 @@
   />
       <SessionDetailPanel
         bind:summaryExpanded={workbench.state.summaryExpanded} bind:summaryProviderID={workbench.summaries.state.summaryProviderID}
-        selectedConversation={workbench.state.selectedConversation} bind:annotationDraftFavorite={workbench.annotations.state.draftFavorite} bind:annotationDraftTags={workbench.annotations.state.draftTags} bind:annotationDraftNote={workbench.annotations.state.draftNote} annotationLoading={workbench.annotations.state.loading} annotationSaving={workbench.annotations.state.saving} annotationMessage={workbench.annotations.state.message} onSaveAnnotation={workbench.annotations.save} onExportConversation={id => workbench.openExport([id])} selectedAssets={workbench.state.selectedAssets} selectedAsset={workbench.state.selectedAsset} reportRoot={report?.root || ''} detailView={workbench.state.detailView} readerLocation={workbench.state.readerLocation} {apiFetch}
+        selectedConversation={workbench.state.selectedConversation} bind:annotationDraftFavorite={workbench.annotations.state.draftFavorite} bind:annotationDraftTags={workbench.annotations.state.draftTags} bind:annotationDraftNote={workbench.annotations.state.draftNote} annotationReady={workbench.annotations.state.draftReady} annotationConflict={workbench.annotations.state.conflict} annotationLoading={workbench.annotations.state.loading} annotationSaving={workbench.annotations.state.saving} annotationMessage={workbench.annotations.state.message} onSaveAnnotation={workbench.annotations.save} onReloadAnnotation={id => workbench.annotations.select(id, true)} onExportConversation={id => workbench.openExport([id])} selectedAssets={workbench.state.selectedAssets} selectedAsset={workbench.state.selectedAsset} reportRoot={report?.root || ''} detailView={workbench.state.detailView} readerLocation={workbench.state.readerLocation} {apiFetch}
         {statusLabels} {graphKindLabels} {graphCompletenessLabels} {searchOriginLabels} {liveConsistencyLabels} conversations={workbench.conversations} selectedSearchHits={workbench.selectedSearchHits}
         conversationSummary={workbench.summaries.state.conversationSummary} summaryLoading={workbench.summaries.state.summaryLoading} summaryMessage={workbench.summaries.state.summaryMessage} summaryProviderIDs={workbench.summaries.state.summaryProviderIDs} projectRelation={workbench.conversationDetails.state.projectRelation} projectLoading={workbench.conversationDetails.state.projectLoading} projectMessage={workbench.conversationDetails.state.projectMessage}
         assetGraphLoading={workbench.conversationDetails.state.assetGraphLoading} assetGraphLoadingMore={workbench.conversationDetails.state.assetGraphLoadingMore} assetGraphMessage={workbench.conversationDetails.state.assetGraphMessage} assetGraphNodeTotal={workbench.conversationDetails.state.assetGraphNodeTotal} assetGraphEdgeTotal={workbench.conversationDetails.state.assetGraphEdgeTotal} assetGraphHasMore={workbench.conversationDetails.state.assetGraphHasMore}

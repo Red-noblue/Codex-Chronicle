@@ -29,16 +29,23 @@ type viewSubscription struct {
 type viewConnection struct{ cancel context.CancelFunc }
 
 type viewHub struct {
-	connections map[*viewConnection]struct{}
-	mu          sync.Mutex
-	epoch       string
-	revision    uint64
-	closed      bool
-	clients     map[*viewSubscription]struct{}
+	connections         map[*viewConnection]struct{}
+	mu                  sync.Mutex
+	epoch               string
+	revision            uint64
+	closed              bool
+	annotationRevisions map[string]uint64
+	clients             map[*viewSubscription]struct{}
 }
 
 func newViewHub() *viewHub {
-	return &viewHub{epoch: randomHex(16), clients: map[*viewSubscription]struct{}{}, connections: map[*viewConnection]struct{}{}}
+	return &viewHub{epoch: randomHex(16), clients: map[*viewSubscription]struct{}{}, connections: map[*viewConnection]struct{}{}, annotationRevisions: map[string]uint64{}}
+}
+
+func (h *viewHub) annotationRevision(workspace string) uint64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.annotationRevisions[workspace]
 }
 
 func (h *viewHub) state() (string, uint64) {
@@ -64,6 +71,9 @@ func (h *viewHub) publish(workspace, kind string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.revision++
+	if kind == "annotations_changed" {
+		h.annotationRevisions[workspace]++
+	}
 	event := viewEvent{Type: kind, WorkspaceID: workspace, Epoch: h.epoch, Revision: h.revision}
 	for sub := range h.clients {
 		if workspace != "" && workspace != sub.workspace {
@@ -132,7 +142,7 @@ func (s *Server) viewStateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	s.executionMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"workspace_id": workspace.ID, "server_epoch": epoch, "revision": revision,
-		"running_version": s.version, "write_generation": generation, "active_operation": active, "tasks": tasks, "recovery_required": recovery})
+		"running_version": s.version, "write_generation": generation, "annotation_revision": s.views.annotationRevision(workspace.ID), "active_operation": active, "tasks": tasks, "recovery_required": recovery})
 }
 
 // eventsHandler 只为此端点在首帧认证；其他 API 继续使用现有 Bearer 中间件。

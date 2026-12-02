@@ -51,8 +51,8 @@ func TestConversationAnnotationAPI(t *testing.T) {
 		body       string
 		wantStatus int
 	}{
-		{name: "成功保存和回读", body: `{"favorite":true,"tags":["发布","常用"],"note":"稍后复查"}`, wantStatus: http.StatusOK},
-		{name: "非法标签参数", body: `{"favorite":true,"tags":["` + strings.Repeat("标", 41) + `"]}`, wantStatus: http.StatusBadRequest},
+		{name: "成功保存和回读", body: `{"expected_updated_at":"","favorite":true,"tags":["发布","常用"],"note":"稍后复查"}`, wantStatus: http.StatusOK},
+		{name: "非法标签参数", body: `{"expected_updated_at":"","favorite":true,"tags":["` + strings.Repeat("标", 41) + `"]}`, wantStatus: http.StatusBadRequest},
 		{name: "非法 JSON", body: `{`, wantStatus: http.StatusBadRequest},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -96,6 +96,66 @@ func TestConversationAnnotationAPI(t *testing.T) {
 	}
 }
 
+func TestConversationAnnotationRejectsStalePageAndNotifiesWorkspace(t *testing.T) {
+	_, handler, id := productivityFixture(t)
+	path := "/api/v1/conversations/" + id + "/annotation"
+	read := productivityRequest(t, handler, http.MethodGet, path, "")
+	var initial struct {
+		Annotation store.ConversationAnnotation `json:"annotation"`
+	}
+	if err := json.Unmarshal(read.Body.Bytes(), &initial); err != nil {
+		t.Fatal(err)
+	}
+	stateBefore := productivityRequest(t, handler, http.MethodGet, "/api/v1/view-state", "")
+	save := func(version, note string, favorite bool) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]any{"expected_updated_at": version, "favorite": favorite, "tags": []string{}, "note": note})
+		return productivityRequest(t, handler, http.MethodPut, path, string(body))
+	}
+	a := save(initial.Annotation.UpdatedAt, "页面甲的新备注", false)
+	if a.Code != http.StatusOK {
+		t.Fatalf("首次保存失败: %d %s", a.Code, a.Body)
+	}
+	b := save(initial.Annotation.UpdatedAt, "旧草稿", true)
+	if b.Code != http.StatusConflict {
+		t.Fatalf("旧页面保存必须报冲突: %d %s", b.Code, b.Body)
+	}
+	latest := productivityRequest(t, handler, http.MethodGet, path, "")
+	if !strings.Contains(latest.Body.String(), "页面甲的新备注") {
+		t.Fatalf("新备注被覆盖: %s", latest.Body)
+	}
+	var before, after struct {
+		Revision   uint64 `json:"annotation_revision"`
+		Generation uint64 `json:"write_generation"`
+	}
+	_ = json.Unmarshal(stateBefore.Body.Bytes(), &before)
+	_ = json.Unmarshal(productivityRequest(t, handler, http.MethodGet, "/api/v1/view-state", "").Body.Bytes(), &after)
+	if after.Revision <= before.Revision || after.Generation != before.Generation {
+		t.Fatalf("标注须触发专用刷新而不改变源操作代次: before=%+v after=%+v", before, after)
+	}
+	missing := productivityRequest(t, handler, http.MethodPut, path, `{"favorite":true,"tags":[],"note":"不带版本"}`)
+	if missing.Code != http.StatusPreconditionRequired {
+		t.Fatalf("缺少版本必须拒绝: %d %s", missing.Code, missing.Body)
+	}
+	var saved struct {
+		Annotation store.ConversationAnnotation `json:"annotation"`
+	}
+	_ = json.Unmarshal(a.Body.Bytes(), &saved)
+	cleared := save(saved.Annotation.UpdatedAt, "", false)
+	if cleared.Code != http.StatusOK {
+		t.Fatalf("清空标注失败: %d %s", cleared.Code, cleared.Body)
+	}
+	var empty struct {
+		Annotation store.ConversationAnnotation `json:"annotation"`
+	}
+	_ = json.Unmarshal(productivityRequest(t, handler, http.MethodGet, path, "").Body.Bytes(), &empty)
+	if empty.Annotation.UpdatedAt == "" {
+		t.Fatal("清空后仍应保留版本以拦截旧草稿")
+	}
+	if result := save(empty.Annotation.UpdatedAt, "清空后继续编辑", false); result.Code != http.StatusOK {
+		t.Fatalf("清空后无法继续保存: %d %s", result.Code, result.Body)
+	}
+}
+
 func annotationFilterFixture(t *testing.T) (http.Handler, string, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -123,7 +183,7 @@ func annotationFilterFixture(t *testing.T) (http.Handler, string, string) {
 		t.Fatalf("期望两个筛选测试会话，实际 %d", len(ids))
 	}
 	handler := workspaceTestHandler(server)
-	put := productivityRequest(t, handler, http.MethodPut, "/api/v1/conversations/"+ids[0]+"/annotation", `{"favorite":true,"tags":["回归"],"note":""}`)
+	put := productivityRequest(t, handler, http.MethodPut, "/api/v1/conversations/"+ids[0]+"/annotation", `{"expected_updated_at":"","favorite":true,"tags":["回归"],"note":""}`)
 	if put.Code != http.StatusOK {
 		t.Fatalf("写入筛选测试标注失败: %d %s", put.Code, put.Body.String())
 	}
@@ -177,7 +237,7 @@ func TestConversationAnnotationAPIInitializesArchiveForWorkspaceWithoutArchiveDB
 		t.Fatalf("期望一个工作区会话，实际 %d", len(ids))
 	}
 	path := "/api/v1/conversations/" + ids[0] + "/annotation"
-	put := productivityRequest(t, handler, http.MethodPut, path, `{"favorite":true,"tags":["工作区"],"note":"保留"}`)
+	put := productivityRequest(t, handler, http.MethodPut, path, `{"expected_updated_at":"","favorite":true,"tags":["工作区"],"note":"保留"}`)
 	if put.Code != http.StatusOK {
 		t.Fatalf("新增工作区不能保存标注: status=%d body=%s", put.Code, put.Body.String())
 	}
@@ -235,7 +295,7 @@ func TestConversationExportPreviewAPI(t *testing.T) {
 
 func TestConversationTagsAPIListsSavedWorkspaceTags(t *testing.T) {
 	_, handler, id := productivityFixture(t)
-	saved := productivityRequest(t, handler, http.MethodPut, "/api/v1/conversations/"+id+"/annotation", `{"favorite":false,"tags":["论文书写"],"note":""}`)
+	saved := productivityRequest(t, handler, http.MethodPut, "/api/v1/conversations/"+id+"/annotation", `{"expected_updated_at":"","favorite":false,"tags":["论文书写"],"note":""}`)
 	if saved.Code != http.StatusOK {
 		t.Fatal(saved.Body.String())
 	}

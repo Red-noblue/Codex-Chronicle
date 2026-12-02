@@ -9,6 +9,8 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
     items: {} as Record<string, ConversationAnnotation>,
     workspaceRoot: '',
     draftConversationID: '',
+    draftReady: false,
+    conflict: false,
     draftFavorite: false,
     draftTags: [] as string[],
     draftNote: '',
@@ -17,6 +19,16 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
     message: '',
     requestVersion: 0
   });
+  let draftBase: ConversationAnnotation | null = null;
+
+  function applyDraft(annotation: ConversationAnnotation) {
+    draftBase = { ...annotation, tags: [...annotation.tags] };
+    state.draftFavorite = annotation.favorite;
+    state.draftTags = [...annotation.tags];
+    state.draftNote = annotation.note;
+    state.draftReady = true;
+    state.conflict = false;
+  }
 
   async function loadMany(ids: string[], root = options.sourceRoot()) {
     const unique = Array.from(new Set(ids)).filter(Boolean);
@@ -31,30 +43,42 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
         const body = await response.json() as { items?: Record<string, ConversationAnnotation>; error?: string };
         if (!response.ok || root !== options.sourceRoot()) return;
         state.items = { ...state.items, ...(body.items ?? {}) };
+        const latest = body.items?.[state.draftConversationID];
+        if (latest && draftBase && state.draftReady && !state.loading && !state.saving && latest.updated_at !== draftBase.updated_at) {
+          const dirty = state.draftFavorite !== draftBase.favorite || state.draftNote !== draftBase.note || JSON.stringify(state.draftTags) !== JSON.stringify(draftBase.tags);
+          if (dirty) {
+            state.conflict = true;
+            state.message = '标注已在其他页面修改。你的草稿已保留，请读取最新标注后再保存。';
+          } else {
+            applyDraft(latest);
+            state.message = '';
+          }
+        }
       } catch {
         return;
       }
     }
   }
 
-  async function select(conversationID: string | undefined) {
+  async function select(conversationID: string | undefined, force = false) {
     const requestVersion = ++state.requestVersion;
     state.draftConversationID = conversationID || '';
+    state.draftReady = false;
+    state.conflict = false;
+    draftBase = null;
+    state.draftFavorite = false;
+    state.draftTags = [];
+    state.draftNote = '';
     state.message = '';
     const root = options.sourceRoot();
     if (state.workspaceRoot !== root) { state.workspaceRoot = root; state.items = {}; }
     if (!conversationID || !root) {
-      state.draftFavorite = false;
-      state.draftTags = [];
-      state.draftNote = '';
       state.loading = false;
       return;
     }
-    const existing = state.items[conversationID];
+    const existing = !force && state.items[conversationID];
     if (existing) {
-      state.draftFavorite = existing.favorite;
-      state.draftTags = [...existing.tags];
-      state.draftNote = existing.note;
+      applyDraft(existing);
       state.loading = false;
       return;
     }
@@ -65,9 +89,7 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
       if (!response.ok || !body.annotation) throw new Error(body.error || `读取标注失败（HTTP ${response.status}）`);
       if (requestVersion !== state.requestVersion || root !== options.sourceRoot()) return;
       state.items = { ...state.items, [conversationID]: body.annotation };
-      state.draftFavorite = body.annotation.favorite;
-      state.draftTags = [...body.annotation.tags];
-      state.draftNote = body.annotation.note;
+      applyDraft(body.annotation);
     } catch (error) {
       if (requestVersion === state.requestVersion) state.message = error instanceof Error ? error.message : '读取会话标注失败';
     } finally {
@@ -76,7 +98,7 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
   }
 
   async function save(conversationID: string) {
-    if (state.saving || !conversationID || state.draftConversationID !== conversationID) return;
+    if (!state.draftReady || state.conflict || state.saving || !conversationID || state.draftConversationID !== conversationID) return;
     const root = options.sourceRoot();
     const requestVersion = state.requestVersion;
     state.saving = true;
@@ -85,13 +107,14 @@ export function createConversationAnnotationController(apiFetch: typeof fetch, o
       const tags = state.draftTags.map(tag => tag.trim()).filter(Boolean);
       const response = await apiFetch(`/api/v1/conversations/${encodeURIComponent(conversationID)}/annotation`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ favorite: state.draftFavorite, tags, note: state.draftNote })
+        body: JSON.stringify({ favorite: state.draftFavorite, tags, note: state.draftNote, expected_updated_at: draftBase?.updated_at || '' })
       });
-      const body = await response.json() as { annotation?: ConversationAnnotation; error?: string };
-      if (!response.ok || !body.annotation) throw new Error(body.error || `保存标注失败（HTTP ${response.status}）`);
+      const body = await response.json() as { annotation?: ConversationAnnotation; error?: string; code?: string };
       if (root !== options.sourceRoot() || requestVersion !== state.requestVersion) return;
+      if (body.code === 'annotation_conflict') state.conflict = true;
+      if (!response.ok || !body.annotation) throw new Error(body.error || `保存标注失败（HTTP ${response.status}）`);
       state.items = { ...state.items, [conversationID]: body.annotation };
-      state.draftTags = [...body.annotation.tags];
+      applyDraft(body.annotation);
       state.message = '已保存';
       await options.onSaved();
     } catch (error) {
