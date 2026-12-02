@@ -9,10 +9,13 @@
   export let annotationDraftFavorite: boolean;
   export let annotationDraftTags: string[];
   export let annotationDraftNote: string;
+  export let annotationReady: boolean;
+  export let annotationConflict: boolean;
   export let annotationLoading: boolean;
   export let annotationSaving: boolean;
   export let annotationMessage: string;
   export let onSaveAnnotation: (conversationID: string) => Promise<unknown>;
+  export let onReloadAnnotation: (conversationID: string) => Promise<unknown>;
   export let onExportConversation: (conversationID: string) => void;
   export let selectedAssets: FileInventory[];
   export let selectedAsset: FileInventory | null;
@@ -106,7 +109,7 @@
             <button type="button" class="library-icon-button library-reader-back" aria-label="返回对话列表" on:click={onBack}><ArrowLeft aria-hidden="true" /></button>
           </div>
           <div class="library-reader-meta"><span class={`status-pill ${selectedConversation.status}`}>{statusLabels[selectedConversation.status] ?? selectedConversation.status}</span><span class="library-reader-project" title={selectedConversation.cwd || '未关联项目'}><FolderOpen aria-hidden="true" />{selectedConversation.cwd ? projectLabel(selectedConversation.cwd) : '未关联项目'}</span><span>{formatTokens(selectedConversation.token_usage.total_tokens)} tokens</span><span>{selectedConversation.user_messages} 条提问</span></div>
-          <ConversationAnnotations bind:favorite={annotationDraftFavorite} bind:tags={annotationDraftTags} bind:note={annotationDraftNote} loading={annotationLoading} saving={annotationSaving} message={annotationMessage} conversationID={selectedConversation.id} scope={reportRoot} request={apiFetch} onSave={onSaveAnnotation} />
+          <ConversationAnnotations bind:favorite={annotationDraftFavorite} bind:tags={annotationDraftTags} bind:note={annotationDraftNote} ready={annotationReady} conflict={annotationConflict} loading={annotationLoading} saving={annotationSaving} message={annotationMessage} conversationID={selectedConversation.id} scope={reportRoot} request={apiFetch} onSave={onSaveAnnotation} onReload={onReloadAnnotation} />
           {#if detailView === 'technical'}{@render detailViewTabs()}{/if}
           {#if selectedConversation.thread_kind === 'subagent' || selectedConversation.thread_kind === 'automation' || selectedConversation.descendant_count || selectedConversation.family_conflict || selectedConversation.parent_conversation_id || selectedConversation.parent_missing}
             <div class="conversation-family" aria-label="会话关系">

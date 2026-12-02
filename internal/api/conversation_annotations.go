@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -111,9 +112,10 @@ func (s *Server) conversationAnnotationHandler(w http.ResponseWriter, r *http.Re
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	var input struct {
-		Favorite bool     `json:"favorite"`
-		Tags     []string `json:"tags"`
-		Note     string   `json:"note"`
+		ExpectedUpdatedAt *string  `json:"expected_updated_at"`
+		Favorite          bool     `json:"favorite"`
+		Tags              []string `json:"tags"`
+		Note              string   `json:"note"`
 	}
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -125,11 +127,20 @@ func (s *Server) conversationAnnotationHandler(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, "请求只能包含一个 JSON 对象")
 		return
 	}
-	item, err := archive.SaveConversationAnnotation(r.Context(), report.report.Root, id, input.Favorite, input.Note, input.Tags)
+	if input.ExpectedUpdatedAt == nil {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]any{"code": "annotation_precondition_required", "error": "请刷新页面并读取最新标注后再保存"})
+		return
+	}
+	item, err := archive.SaveConversationAnnotationIfUnchanged(r.Context(), report.report.Root, id, input.Favorite, input.Note, input.Tags, *input.ExpectedUpdatedAt)
+	if errors.Is(err, store.ErrAnnotationConflict) {
+		writeJSON(w, http.StatusConflict, map[string]any{"code": "annotation_conflict", "error": err.Error()})
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.views.publish(s.currentWorkspace().Definition.ID, "annotations_changed")
 	writeJSON(w, http.StatusOK, map[string]any{"read_only": true, "persisted_to": "archive.db", "annotation": item})
 }
 

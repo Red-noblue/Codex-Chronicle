@@ -146,7 +146,7 @@ const conversationList = createConversationListController(apiFetch, {
 
 const annotations = createConversationAnnotationController(apiFetch, {
   sourceRoot: () => options.app.currentWorkspace?.root || options.app.report?.root || '',
-  onSaved: reloadSessionResults
+  onSaved: refreshAnnotations
 });
 
 const savedFilterController = createSavedFilterController(readPreference, savePreference);
@@ -331,6 +331,12 @@ async function reloadSessionResults() {
       searcher.resetSearchResults();
       await loadConversations(true);
     }
+  }
+
+async function refreshAnnotations() {
+    if (state.search.trim()) await runSearch(state.search, false);
+    else await loadConversations(true, true);
+    if (state.selectedConversation) await annotations.loadMany([state.selectedConversation.id]);
   }
 
 async function runSearch(value: string, selectFirst = true) {
@@ -762,7 +768,9 @@ async function loadConversations(reset = true, preserveView = false) {
   }
 
 async function loadMoreConversations() {
+    const previousCount = conversations.length;
     await conversationList.loadMoreConversations();
+    await annotations.loadMany(conversations.slice(previousCount).map(conversation => conversation.id));
   }
 
 async function loadConversationDetail(conversationID: string) {
@@ -961,7 +969,7 @@ async function refreshExecutionInventory(root: string, taskID: string) {
   }
 
 async function stopExecutionTask(task: ExecutionTask) { await executions.stopExecutionTask(task); }
-  return { state, pending, searcher, conversationList, annotations, exportState, openExport, savedFilterController, summaries, conversationEvents, conversationDetails, operationPreviews, selectionController, executions, savedFilterScope, moveConversationSelection, openConversationFilters, applyFilterSnapshot, reloadSessionResults, removeSessionFilter, copyText, currentFilterSnapshot, saveCurrentFilter, applySavedFilter, deleteSavedFilter, openConversationFromWorkspace, drillIntoAnalytics, openAnalyticsConversations, loadSearchCoverage, applySourcePolicy, loadRemoteCapabilities, loadInventory, refreshInventory, firstAsset, chooseConversation, toggleFamily, openRelatedConversation, activateConversation, restoreConversationFromRoute, showTechnicalDetails, showReadingDetails, toggleConversationSelection, selectLoadedConversations, clearConversationSelection, restoreConversationSelection, loadLatestBatchReview, restoreLatestBatchSelection, copySelectedConversationIDs, reconcileExecutionSelection, reconcileRemovedConversationRows, restoreAfterListLoad, loadConversations, loadMoreConversations, loadConversationDetail, loadConversationSummary, requestBatchSummary, setStatusFilter, applyConversationFilters, clearConversationFilters, clearSearch, submitSearch, runSearch, changeSearchScope, onConversationScroll, setOperationOption, effectiveOperationOptions, operationSummary, invalidateOperationPreview, invalidateBatchOperationPreview, chooseAsset, openSearchHit, openReaderEvidence, loadPreview, refreshImpactLibrary, loadImpactPreview, executeOperation, loadBatchOperationPreview, executeBatchOperation, cancelExecutionConfirmation, beginExecutionConfirmation, requestExecutionConfirmation, submitExecutionConfirmation, loadExecutionTasks, refreshExecutionInventory, stopExecutionTask,
+  return { state, pending, searcher, conversationList, annotations, exportState, openExport, savedFilterController, summaries, conversationEvents, conversationDetails, operationPreviews, selectionController, executions, savedFilterScope, moveConversationSelection, openConversationFilters, applyFilterSnapshot, reloadSessionResults, refreshAnnotations, removeSessionFilter, copyText, currentFilterSnapshot, saveCurrentFilter, applySavedFilter, deleteSavedFilter, openConversationFromWorkspace, drillIntoAnalytics, openAnalyticsConversations, loadSearchCoverage, applySourcePolicy, loadRemoteCapabilities, loadInventory, refreshInventory, firstAsset, chooseConversation, toggleFamily, openRelatedConversation, activateConversation, restoreConversationFromRoute, showTechnicalDetails, showReadingDetails, toggleConversationSelection, selectLoadedConversations, clearConversationSelection, restoreConversationSelection, loadLatestBatchReview, restoreLatestBatchSelection, copySelectedConversationIDs, reconcileExecutionSelection, reconcileRemovedConversationRows, restoreAfterListLoad, loadConversations, loadMoreConversations, loadConversationDetail, loadConversationSummary, requestBatchSummary, setStatusFilter, applyConversationFilters, clearConversationFilters, clearSearch, submitSearch, runSearch, changeSearchScope, onConversationScroll, setOperationOption, effectiveOperationOptions, operationSummary, invalidateOperationPreview, invalidateBatchOperationPreview, chooseAsset, openSearchHit, openReaderEvidence, loadPreview, refreshImpactLibrary, loadImpactPreview, executeOperation, loadBatchOperationPreview, executeBatchOperation, cancelExecutionConfirmation, beginExecutionConfirmation, requestExecutionConfirmation, submitExecutionConfirmation, loadExecutionTasks, refreshExecutionInventory, stopExecutionTask,
     get conversations() { return conversations; },
     get technicalEvents() { return technicalEvents; },
     get recentConversations() { return recentConversations; },

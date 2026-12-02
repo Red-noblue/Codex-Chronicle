@@ -13,6 +13,7 @@ import (
 )
 
 var ErrConversationNotFound = errors.New("当前工作区不存在该会话")
+var ErrAnnotationConflict = errors.New("此会话的标注已在其他页面修改，请读取最新标注后再保存")
 
 type ConversationAnnotation struct {
 	ConversationID string   `json:"conversation_id"`
@@ -50,6 +51,15 @@ func NormalizeConversationTags(tags []string) ([]string, error) {
 }
 
 func (s *Store) SaveConversationAnnotation(ctx context.Context, root, id string, favorite bool, note string, tags []string) (ConversationAnnotation, error) {
+	return s.saveConversationAnnotation(ctx, root, id, favorite, note, tags, nil)
+}
+
+// SaveConversationAnnotationIfUnchanged 在同一写事务内核对读取版本，避免其他页面的旧草稿覆盖已提交标注。
+func (s *Store) SaveConversationAnnotationIfUnchanged(ctx context.Context, root, id string, favorite bool, note string, tags []string, expectedUpdatedAt string) (ConversationAnnotation, error) {
+	return s.saveConversationAnnotation(ctx, root, id, favorite, note, tags, &expectedUpdatedAt)
+}
+
+func (s *Store) saveConversationAnnotation(ctx context.Context, root, id string, favorite bool, note string, tags []string, expectedUpdatedAt *string) (ConversationAnnotation, error) {
 	if s == nil || s.db == nil {
 		return ConversationAnnotation{}, fmt.Errorf("archive.db 未初始化")
 	}
@@ -69,6 +79,26 @@ func (s *Store) SaveConversationAnnotation(ctx context.Context, root, id string,
 		return ConversationAnnotation{}, fmt.Errorf("开始保存会话标注事务失败: %w", err)
 	}
 	defer tx.Rollback()
+	// 先取得数据库写锁，再核对版本与标签，跨连接的并发保存也不能同时通过旧版本检查。
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO workspaces(id, root_path, adapter_id, created_at, updated_at)
+		VALUES(?, ?, 'generic-jsonl-readonly', ?, ?)
+		ON CONFLICT(root_path) DO UPDATE SET updated_at=excluded.updated_at`, workspaceID, root, now, now); err != nil {
+		return ConversationAnnotation{}, fmt.Errorf("确保会话标注工作区失败: %w", err)
+	}
+	if expectedUpdatedAt != nil {
+		var current string
+		err := tx.QueryRowContext(ctx, `SELECT updated_at FROM conversation_annotations WHERE workspace_id=? AND conversation_id=?`, workspaceID, id).Scan(&current)
+		if err != nil && err != sql.ErrNoRows {
+			return ConversationAnnotation{}, fmt.Errorf("核对标注版本失败: %w", err)
+		}
+		if current != *expectedUpdatedAt {
+			return ConversationAnnotation{}, ErrAnnotationConflict
+		}
+		if now == current {
+			now = time.Now().UTC().Add(time.Nanosecond).Format(time.RFC3339Nano)
+		}
+	}
 	// 同名标签复用工作区中已有写法，避免并发页面或尚未完成联想时生成大小写副本。
 	for index, tag := range normalized {
 		var existing string
@@ -80,12 +110,6 @@ func (s *Store) SaveConversationAnnotation(ctx context.Context, root, id string,
 		}
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO workspaces(id, root_path, adapter_id, created_at, updated_at)
-		VALUES(?, ?, 'generic-jsonl-readonly', ?, ?)
-		ON CONFLICT(root_path) DO UPDATE SET updated_at=excluded.updated_at`, workspaceID, root, now, now); err != nil {
-		return ConversationAnnotation{}, fmt.Errorf("确保会话标注工作区失败: %w", err)
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO conversation_annotations(workspace_id, conversation_id, favorite, note, updated_at)
 		VALUES(?, ?, ?, ?, ?) ON CONFLICT(workspace_id, conversation_id) DO UPDATE SET
 		favorite=excluded.favorite, note=excluded.note, updated_at=excluded.updated_at`, workspaceID, id, favorite, note, now); err != nil {
@@ -99,11 +123,7 @@ func (s *Store) SaveConversationAnnotation(ctx context.Context, root, id string,
 			return ConversationAnnotation{}, fmt.Errorf("保存会话标签失败: %w", err)
 		}
 	}
-	if !favorite && strings.TrimSpace(note) == "" && len(normalized) == 0 {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM conversation_annotations WHERE workspace_id=? AND conversation_id=?`, workspaceID, id); err != nil {
-			return ConversationAnnotation{}, fmt.Errorf("清除空会话标注失败: %w", err)
-		}
-	}
+	// 清空内容仍保留版本，防止清空前打开的旧页面再次写回历史标注。
 	if err := tx.Commit(); err != nil {
 		return ConversationAnnotation{}, fmt.Errorf("提交会话标注失败: %w", err)
 	}

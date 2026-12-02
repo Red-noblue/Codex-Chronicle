@@ -5,6 +5,8 @@
   export let favorite = false;
   export let tags: string[] = [];
   export let note = '';
+  export let ready = false;
+  export let conflict = false;
   export let loading = false;
   export let saving = false;
   export let message = '';
@@ -12,16 +14,17 @@
   export let scope: string;
   export let request: typeof fetch;
   export let onSave: (conversationID: string) => Promise<unknown>;
+  export let onReload: (conversationID: string) => Promise<unknown>;
   let expanded = false;
 </script>
 
 <details class="conversation-annotation" bind:open={expanded}>
   <summary><Tag size={14} aria-hidden="true" /><span>收藏、标签与备注</span><span class="annotation-preview">{favorite ? '已收藏' : ''}{tags.length ? `${favorite ? ' · ' : ''}${tags.length} 个标签` : ''}{note ? `${favorite || tags.length ? ' · ' : ''}有备注` : ''}</span><ChevronRight class={expanded ? 'expanded' : ''} size={14} aria-hidden="true" /></summary>
   <form aria-busy={loading || saving} on:submit|preventDefault={() => onSave(conversationID)}>
-    <div class="annotation-topline"><button type="button" class="annotation-favorite" class:saved={favorite} aria-pressed={favorite} disabled={loading || saving} on:click={() => favorite = !favorite}><Star size={14} fill={favorite ? 'currentColor' : 'none'} aria-hidden="true" />{favorite ? '已收藏' : '收藏会话'}</button><span>仅当前工作区</span></div>
-    <TagCombobox id={`annotation-tags-${conversationID}`} bind:value={tags} {request} {scope} disabled={loading || saving} />
-    <label class="annotation-note" for={`annotation-note-${conversationID}`}><span><StickyNote size={12} aria-hidden="true" />备注</span><textarea id={`annotation-note-${conversationID}`} bind:value={note} maxlength="10000" rows="2" disabled={loading || saving} placeholder="记录待办或稍后复查的内容…"></textarea></label>
-    <div class="annotation-actions"><span role="status">{loading ? '正在读取…' : message || '修改后保存生效'}</span><button class="secondary-button" type="submit" disabled={loading || saving}>{saving ? '保存中…' : '保存标注'}</button></div>
+    <div class="annotation-topline"><button type="button" class="annotation-favorite" class:saved={favorite} aria-pressed={favorite} disabled={!ready || loading || saving} on:click={() => favorite = !favorite}><Star size={14} fill={favorite ? 'currentColor' : 'none'} aria-hidden="true" />{favorite ? '已收藏' : '收藏会话'}</button><span>仅当前工作区</span></div>
+    <TagCombobox id={`annotation-tags-${conversationID}`} bind:value={tags} {request} {scope} disabled={!ready || loading || saving} />
+    <label class="annotation-note" for={`annotation-note-${conversationID}`}><span><StickyNote size={12} aria-hidden="true" />备注</span><textarea id={`annotation-note-${conversationID}`} bind:value={note} maxlength="10000" rows="2" disabled={!ready || loading || saving} placeholder="记录待办或稍后复查的内容…"></textarea></label>
+    <div class="annotation-actions"><span role="status">{loading ? '正在读取…' : message || '修改后保存生效'}</span>{#if conflict}<button class="secondary-button" type="button" disabled={loading || saving} on:click={() => { if (window.confirm('读取最新标注将替换当前未保存的草稿，继续？')) void onReload(conversationID); }}>读取最新标注</button>{:else}<button class="secondary-button" type="submit" disabled={!ready || loading || saving}>{saving ? '保存中…' : '保存标注'}</button>{/if}</div>
   </form>
 </details>
 

@@ -3,6 +3,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -49,6 +50,49 @@ func TestConversationAnnotationsSaveReadFilterAndWorkspaceIsolation(t *testing.T
 	items, err = archive.ConversationAnnotations(ctx, root, []string{"conversation-a"})
 	if err != nil || items["conversation-a"].Favorite || items["conversation-a"].Note != "" || len(items["conversation-a"].Tags) != 0 {
 		t.Fatalf("clearing annotation left derived values: item=%+v err=%v", items["conversation-a"], err)
+	}
+}
+
+func TestConversationAnnotationConcurrentConnectionsRejectSameOldVersion(t *testing.T) {
+	database := filepath.Join(t.TempDir(), "archive.db")
+	first, err := Open(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := Open(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	root := t.TempDir()
+	initial, err := first.SaveConversationAnnotation(t.Context(), root, "c1", false, "原备注", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for index, database := range []*Store{first, second} {
+		go func() {
+			<-start
+			_, err := database.SaveConversationAnnotationIfUnchanged(t.Context(), root, "c1", true, []string{"页面甲", "页面乙"}[index], nil, initial.UpdatedAt)
+			results <- err
+		}()
+	}
+	close(start)
+	successes, conflicts := 0, 0
+	for range 2 {
+		err := <-results
+		if err == nil {
+			successes++
+		} else if errors.Is(err, ErrAnnotationConflict) {
+			conflicts++
+		} else {
+			t.Fatalf("并发保存出现非冲突错误: %v", err)
+		}
+	}
+	if successes != 1 || conflicts != 1 {
+		t.Fatalf("同一版本只允许一次成功: successes=%d conflicts=%d", successes, conflicts)
 	}
 }
 

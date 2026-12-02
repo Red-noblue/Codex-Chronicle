@@ -1,7 +1,7 @@
 // 中文说明：管理当前页面的工作区链接和状态订阅；通知仅触发快照核对，断线后通过轮询补齐。
 export type ActiveOperation = { id: string; workspace_id: string; kind: string; started_at: string };
 export type ViewState = {
-  workspace_id: string; running_version?: string; server_epoch: string; revision: number; write_generation: number;
+  workspace_id: string; running_version?: string; server_epoch: string; revision: number; write_generation: number; annotation_revision?: number;
   active_operation: ActiveOperation | null; recovery_required: boolean;
 };
 

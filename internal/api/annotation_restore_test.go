@@ -53,7 +53,7 @@ func TestAnnotationsSurviveArchiveRestoreAndRestart(t *testing.T) {
 			annotationPath := "/api/v1/conversations/" + id + "/annotation"
 			// API 将标签按名称排序返回，比较完整内容而非用户输入顺序。
 			want := store.ConversationAnnotation{ConversationID: id, Favorite: true, Note: "恢复后继续复查", Tags: []string{"待审查", "论文书写"}}
-			saved := apiJSON(t, handler, http.MethodPut, annotationPath, `{"favorite":true,"note":"恢复后继续复查","tags":["论文书写","待审查"]}`)
+			saved := apiJSON(t, handler, http.MethodPut, annotationPath, `{"expected_updated_at":"","favorite":true,"note":"恢复后继续复查","tags":["论文书写","待审查"]}`)
 			if saved.Code != http.StatusOK {
 				t.Fatalf("保存标注失败: %d %s", saved.Code, saved.Body)
 			}

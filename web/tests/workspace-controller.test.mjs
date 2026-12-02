@@ -66,11 +66,18 @@ test('添加已识别目录按原载荷创建并选择工作区', async () => {
     const c = controller(async (url, init) => {
       calls.push([url, JSON.parse(init.body)]);
       return Response.json({ workspace: { id: 'new-workspace', root: candidate.root } });
-    }, { async selectWorkspace(...args) { selected.push(args); } });
+    }, { async selectWorkspace(...args) {
+      selected.push(args);
+      // 与页面切换入口相同：只能进入已由服务器确认存在的工作区。
+      const next = c.state.workspaces.find(item=>item.id===args[0]);
+      assert.ok(next, '创建响应必须在切换前加入注册表缓存');
+      c.state.currentWorkspace = next;
+    } });
     c.state.workspacePersisted = true;
     await c.addWorkspace(candidate);
     assert.deepEqual(calls, [['/api/v1/workspaces', { name: candidate.name, root: candidate.root, archive_db: '' }]]);
     assert.deepEqual(selected, [['new-workspace', true]]);
+    assert.equal(c.state.currentWorkspace?.id, 'new-workspace');
     assert.equal(c.state.workspaceLoading, false);
   } finally { globalThis.window = original; }
 });
